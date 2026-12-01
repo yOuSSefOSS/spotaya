@@ -1,0 +1,338 @@
+"use client";
+
+import Image from "next/image";
+import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState } from "react";
+import type { StoreSettings } from "@/db/schema";
+import { switchLocalePath, type Locale } from "@/i18n/config";
+import { getDictionary } from "@/i18n";
+import { useCart } from "./CartProvider";
+import { Magnetic } from "./motion/Magnetic";
+import { ThemeToggle } from "./ThemeProvider";
+
+function LocaleSwitchLink({
+  pathname,
+  otherLocale,
+  label,
+  ariaLabel,
+}: {
+  pathname: string;
+  otherLocale: Locale;
+  label: string;
+  ariaLabel: string;
+}) {
+  const searchParams = useSearchParams();
+  const qs = searchParams.toString();
+  const baseHref = switchLocalePath(pathname, otherLocale);
+  const href = qs ? `${baseHref}?${qs}` : baseHref;
+
+  return (
+    <Link
+      href={href}
+      aria-label={ariaLabel}
+      className="inline-flex h-9 items-center gap-1 sm:gap-1.5 rounded-full border border-line bg-surface/90 px-2.5 sm:px-3 text-xs font-semibold text-ink hover:border-pine/50 hover:text-pine-text transition-all duration-200 hover:-translate-y-0.5 active:scale-95 shadow-xs"
+    >
+      <svg
+        width="13"
+        height="13"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+        className="hidden sm:block opacity-70"
+      >
+        <circle cx="12" cy="12" r="10" />
+        <path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z" />
+      </svg>
+      <span>{label}</span>
+    </Link>
+  );
+}
+
+export function SiteHeader({
+  locale,
+  settings,
+}: {
+  locale: Locale;
+  settings: StoreSettings;
+}) {
+  const dict = getDictionary(locale);
+  const pathname = usePathname() || `/${locale}`;
+  const { itemCount, openDrawer } = useCart();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+
+  // Sliding pill highlight for desktop nav
+  const navRef = useRef<HTMLElement | null>(null);
+  const linkRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
+  const [hoveredHref, setHoveredHref] = useState<string | null>(null);
+  const [navPill, setNavPill] = useState<{ left: number; width: number; opacity: number }>({
+    left: 0,
+    width: 0,
+    opacity: 0,
+  });
+
+  const otherLocale: Locale = locale === "en" ? "ar" : "en";
+  const switchedHref = switchLocalePath(pathname, otherLocale);
+  const announcement = locale === "ar" ? settings.announcementAr : settings.announcementEn;
+
+  const navLinks = [
+    { href: `/${locale}/shop`, label: dict.nav.shop },
+    { href: `/${locale}/compare`, label: dict.nav.compare },
+    { href: `/${locale}/bundles`, label: dict.nav.bundles },
+    { href: `/${locale}/track`, label: dict.nav.track },
+  ];
+
+  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const activeHref = navLinks.find((l) => isActive(l.href))?.href ?? null;
+  const pillTarget = hoveredHref ?? activeHref;
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 12);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  useEffect(() => {
+    const updatePill = () => {
+      const nav = navRef.current;
+      if (!pillTarget || !nav) {
+        setNavPill((prev) => ({ ...prev, opacity: 0 }));
+        return;
+      }
+      const el = linkRefs.current[pillTarget];
+      if (!el) {
+        setNavPill((prev) => ({ ...prev, opacity: 0 }));
+        return;
+      }
+      const navRect = nav.getBoundingClientRect();
+      const elRect = el.getBoundingClientRect();
+      setNavPill({
+        left: elRect.left - navRect.left - nav.clientLeft,
+        width: elRect.width,
+        opacity: 1,
+      });
+    };
+    updatePill();
+
+    const ro = new ResizeObserver(updatePill);
+    if (navRef.current) ro.observe(navRef.current);
+    window.addEventListener("resize", updatePill, { passive: true });
+    let cancelled = false;
+    document.fonts?.ready.then(() => {
+      if (!cancelled) updatePill();
+    });
+
+    return () => {
+      cancelled = true;
+      ro.disconnect();
+      window.removeEventListener("resize", updatePill);
+    };
+  }, [pillTarget, locale]);
+
+  return (
+    <header className="sticky top-0 z-40">
+      {announcement && (
+        <div className="relative overflow-hidden bg-[#062415] dark:bg-[#05140d] border-b border-white/10 text-white px-4 py-2 text-center text-xs font-semibold tracking-wide">
+          <span className="inline-flex items-center justify-center gap-2">
+            <span className="relative flex h-2 w-2 shrink-0">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-ochre-bright opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-ochre-bright" />
+            </span>
+            <span className="text-white/95">{announcement}</span>
+          </span>
+        </div>
+      )}
+
+      <div
+        className={`glass-panel border-b transition-all duration-300 ${
+          scrolled
+            ? "border-line-strong/80 shadow-lg shadow-black/[0.04] dark:shadow-black/40"
+            : "border-line/70"
+        }`}
+      >
+        <div className="mx-auto flex h-[64px] sm:h-[68px] max-w-6xl items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6">
+          {/* Brand Logo — untouched client asset */}
+          <Link
+            href={`/${locale}`}
+            className="group relative flex items-center shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine rounded-xl transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-[1.03] active:scale-[0.98]"
+            aria-label="spotaya"
+          >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-1.5 rounded-2xl bg-pine/0 group-hover:bg-pine/15 dark:group-hover:bg-pine-bright/15 blur-md transition-colors duration-300"
+            />
+            <Image
+              src="/images/spotaya-logo-sm.png"
+              alt="spotaya"
+              width={420}
+              height={120}
+              priority
+              className="relative h-8 sm:h-10 w-auto block drop-shadow-xs"
+            />
+          </Link>
+
+          {/* Desktop Sliding-Pill Nav */}
+          <nav
+            ref={navRef}
+            onMouseLeave={() => setHoveredHref(null)}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setHoveredHref(null);
+              }
+            }}
+            className="relative hidden md:flex items-center gap-0.5 rounded-full border border-line bg-surface/80 p-1 shadow-xs"
+            aria-label="Primary"
+          >
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute top-1 bottom-1 rounded-full transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                hoveredHref && hoveredHref !== activeHref
+                  ? "bg-canvas-deep dark:bg-surface-elevated"
+                  : "bg-pine shadow-md shadow-pine/30"
+              }`}
+              style={{
+                left: `${navPill.left}px`,
+                width: `${navPill.width}px`,
+                opacity: navPill.opacity,
+              }}
+            />
+            {navLinks.map((link) => {
+              const active = isActive(link.href);
+              const isHighlighted = pillTarget === link.href;
+              return (
+                <Link
+                  key={link.href}
+                  ref={(node) => {
+                    linkRefs.current[link.href] = node;
+                  }}
+                  href={link.href}
+                  onMouseEnter={() => setHoveredHref(link.href)}
+                  onFocus={() => setHoveredHref(link.href)}
+                  className={`relative z-10 rounded-full px-4 py-1.5 text-sm font-semibold transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ochre ${
+                    active && (!hoveredHref || hoveredHref === link.href)
+                      ? "text-white"
+                      : isHighlighted
+                        ? "text-ink"
+                        : "text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  {link.label}
+                </Link>
+              );
+            })}
+          </nav>
+
+          {/* Right Controls */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <ThemeToggle
+              lightLabel={dict.nav.lightMode}
+              darkLabel={dict.nav.darkMode}
+              compact
+            />
+
+            <Suspense
+              fallback={
+                <Link
+                  href={switchedHref}
+                  aria-label={dict.nav.languageLabel}
+                  className="inline-flex h-9 items-center rounded-full border border-line bg-surface/90 px-2.5 sm:px-3 text-xs font-semibold text-ink hover:border-pine/50 transition-colors"
+                >
+                  {dict.nav.language}
+                </Link>
+              }
+            >
+              <LocaleSwitchLink
+                pathname={pathname}
+                otherLocale={otherLocale}
+                label={dict.nav.language}
+                ariaLabel={dict.nav.languageLabel}
+              />
+            </Suspense>
+
+            <Magnetic strength={0.2}>
+              <button
+                type="button"
+                onClick={openDrawer}
+                aria-label={dict.nav.cart}
+                className="glare-btn relative inline-flex h-9 items-center gap-1.5 sm:gap-2 rounded-full bg-pine px-3 sm:px-4 text-xs font-bold text-white shadow-md shadow-pine/25 hover:bg-pine-dark"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M6 7h12l-1 13H7L6 7Z" />
+                  <path d="M9 7a3 3 0 0 1 6 0" />
+                </svg>
+                <span className="hidden sm:inline">{dict.nav.cart}</span>
+                {itemCount > 0 && (
+                  <span
+                    key={itemCount}
+                    className="animate-pop inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-ochre-bright px-1.5 text-[11px] font-extrabold text-[#0b130f] shadow-xs"
+                  >
+                    {itemCount}
+                  </span>
+                )}
+              </button>
+            </Magnetic>
+
+            <button
+              type="button"
+              onClick={() => setMobileOpen((v) => !v)}
+              aria-label={mobileOpen ? dict.nav.close : dict.nav.menu}
+              aria-expanded={mobileOpen}
+              className="md:hidden inline-flex h-9 w-9 items-center justify-center rounded-full border border-line bg-surface/90 text-ink hover:border-pine/50 transition-all active:scale-95"
+            >
+              {mobileOpen ? (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M18 6 6 18M6 6l12 12" strokeLinecap="round" />
+                </svg>
+              ) : (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M4 7h16M4 12h16M4 17h16" strokeLinecap="round" />
+                </svg>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile Nav Drawer */}
+        {mobileOpen && (
+          <nav className="md:hidden border-t border-line bg-surface/95 backdrop-blur-xl px-4 py-3.5 space-y-1.5 shadow-xl">
+            {navLinks.map((link) => {
+              const active = isActive(link.href);
+              return (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  onClick={() => setMobileOpen(false)}
+                  className={`flex items-center justify-between rounded-2xl px-4 py-3 text-sm font-semibold transition-all ${
+                    active
+                      ? "bg-pine text-white shadow-md shadow-pine/20"
+                      : "text-ink hover:bg-canvas-deep"
+                  }`}
+                >
+                  <span>{link.label}</span>
+                  <span aria-hidden="true" className="opacity-60">
+                    {locale === "ar" ? "←" : "→"}
+                  </span>
+                </Link>
+              );
+            })}
+          </nav>
+        )}
+      </div>
+    </header>
+  );
+}
