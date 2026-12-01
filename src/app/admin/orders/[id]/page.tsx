@@ -18,10 +18,11 @@ export default async function AdminOrderDetailPage(props: PageProps<"/admin/orde
   if (!order) notFound();
 
   const customerIntlPhone = `20${order.phone.replace(/^0/, "")}`;
-  const customerWaHref = whatsappLink(
-    customerIntlPhone,
-    `Hi ${order.customerName}! Regarding your spotaya order ${order.number} (${formatMoney(order.total, "en")}): `,
-  );
+  const isArCustomer = order.locale === "ar";
+  const customerWaMessage = isArCustomer
+    ? `أهلاً ${order.customerName}! بخصوص طلبك من spotaya رقم ${order.number} (${formatMoney(order.total, "ar")}): `
+    : `Hi ${order.customerName}! Regarding your spotaya order ${order.number} (${formatMoney(order.total, "en")}): `;
+  const customerWaHref = whatsappLink(customerIntlPhone, customerWaMessage);
 
   return (
     <div className="space-y-6">
@@ -30,25 +31,42 @@ export default async function AdminOrderDetailPage(props: PageProps<"/admin/orde
           <Link href="/admin/orders" className="text-xs font-bold text-ink-muted hover:text-pine-text">
             ← Back to orders
           </Link>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-ink">{order.number}</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-ink">{order.number}</h1>
+            <span className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-[11px] font-bold uppercase text-ink-muted">
+              {order.source}
+            </span>
+          </div>
           <p className="text-xs text-ink-muted">
             Placed {formatDate(order.createdAt, "en")} · Locale: {order.locale.toUpperCase()}
+            {order.utmSource
+              ? ` · UTM: ${order.utmSource}${order.utmMedium ? ` / ${order.utmMedium}` : ""}${order.utmCampaign ? ` / ${order.utmCampaign}` : ""}`
+              : ""}
           </p>
         </div>
 
-        <a
-          href={customerWaHref}
-          target="_blank"
-          rel="noreferrer"
-          className="glare-btn rounded-full bg-[#167D42] px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-[#167D42]/25 hover:bg-[#126635]"
-        >
-          Message Customer on WhatsApp ↗
-        </a>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href={`/admin/orders/${order.id}/packing-slip`}
+            target="_blank"
+            className="rounded-full border border-line bg-surface px-4 py-2.5 text-xs font-bold text-ink hover:border-pine/50 hover:text-pine-text transition-colors"
+          >
+            Print Packing Slip
+          </Link>
+          <a
+            href={customerWaHref}
+            target="_blank"
+            rel="noreferrer"
+            className="glare-btn rounded-full bg-[#167D42] px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-[#167D42]/25 hover:bg-[#126635]"
+          >
+            WhatsApp Customer ({isArCustomer ? "AR" : "EN"}) ↗
+          </a>
+        </div>
       </div>
 
       {order.requiresWhatsappConfirmation && (
         <div className="rounded-2xl border border-ochre/45 bg-ochre/12 px-4 py-3 text-xs font-bold text-ink">
-          COD order above threshold — confirm with customer on WhatsApp and decide whether to collect a deposit.
+          COD order above threshold (EGP {order.codDirectMaxSnapshot}) — confirm with customer on WhatsApp and decide whether to collect a deposit.
         </div>
       )}
 
@@ -99,7 +117,9 @@ export default async function AdminOrderDetailPage(props: PageProps<"/admin/orde
               </div>
               {order.autoDiscount > 0 && (
                 <div className="flex justify-between text-pine-text">
-                  <span>Auto Discount</span>
+                  <span>
+                    Auto Discount ({order.autoDiscountPercentSnapshot}% over EGP {order.autoDiscountThresholdSnapshot})
+                  </span>
                   <span>−{formatMoney(order.autoDiscount, "en")}</span>
                 </div>
               )}

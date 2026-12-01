@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 /**
- * Scroll-triggered blur-up reveal (React Bits FadeContent / BlurText inspired).
- * Safely defaults to visible for reduced-motion or if already in viewport.
+ * Scroll-triggered subtle reveal that NEVER renders invisible/blurred content in SSR HTML.
+ * Above-the-fold sections remain immediately visible for LCP, crawlers, and slow mobile networks;
+ * elements genuinely below the viewport arm a smooth reveal when scrolled into view.
  */
 export function BlurReveal({
   children,
@@ -16,45 +17,41 @@ export function BlurReveal({
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
-  const [shown, setShown] = useState(false);
+  const [hidden, setHidden] = useState(false);
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      const raf = window.requestAnimationFrame(() => setShown(true));
-      return () => window.cancelAnimationFrame(raf);
-    }
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     const rect = el.getBoundingClientRect();
-    if (rect.top < window.innerHeight * 0.96) {
-      const raf = window.requestAnimationFrame(() => setShown(true));
-      return () => window.cancelAnimationFrame(raf);
-    }
+    // Never hide content already inside or near the initial viewport
+    if (rect.top <= window.innerHeight * 1.02) return;
 
+    const armRaf = window.requestAnimationFrame(() => setHidden(true));
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
-          setShown(true);
+          setHidden(false);
           observer.disconnect();
         }
       },
-      { threshold: 0, rootMargin: "0px 0px -24px 0px" },
+      { threshold: 0, rootMargin: "0px 0px -16px 0px" },
     );
 
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      window.cancelAnimationFrame(armRaf);
+      observer.disconnect();
+    };
   }, []);
 
   return (
     <div
       ref={ref}
-      style={{ transitionDelay: `${delay}ms` }}
-      className={`transition-[opacity,transform,filter] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-        shown
-          ? "opacity-100 translate-y-0 blur-0"
-          : "opacity-0 translate-y-5 blur-[4px]"
+      style={{ transitionDelay: hidden ? "0ms" : `${delay}ms` }}
+      className={`transition-[opacity,transform] duration-600 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        hidden ? "opacity-0 translate-y-4" : "opacity-100 translate-y-0"
       } ${className}`}
     >
       {children}
@@ -90,7 +87,7 @@ export function SplitHeadline({
                   ? "bg-gradient-to-r from-[#074A27] via-[#0B6636] to-[#B46204] bg-clip-text text-transparent dark:from-ochre-bright dark:via-[#FFD86F] dark:to-pine-bright"
                   : ""
               }`}
-              style={{ animationDelay: `${idx * 70}ms` }}
+              style={{ animationDelay: `${idx * 60}ms` }}
             >
               {word}
             </span>

@@ -1,22 +1,26 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { productVariants, products } from "@/db/schema";
-import { isAdminAuthenticated } from "@/lib/admin-auth";
-import { getAllProductsWithVariants } from "@/lib/catalog";
+import { guardAdminMutation, isAdminAuthenticated } from "@/lib/admin-auth";
+import { CACHE_TAGS, getAllProductsWithVariants, revalidateCatalogTags } from "@/lib/catalog";
+import { sanitizeDbError } from "@/lib/db-errors";
 import { productInputSchema } from "@/lib/validation";
 
 export async function GET() {
   if (!(await isAdminAuthenticated())) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const rows = await getAllProductsWithVariants({ activeOnly: false, includeGiftOnly: true });
+  const rows = await getAllProductsWithVariants({
+    activeOnly: false,
+    includeGiftOnly: true,
+    fresh: true,
+  });
   return NextResponse.json({ products: rows });
 }
 
 export async function POST(request: Request) {
-  if (!(await isAdminAuthenticated())) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const denied = await guardAdminMutation(request);
+  if (denied) return denied;
 
   let body: unknown;
   try {
@@ -43,6 +47,7 @@ export async function POST(request: Request) {
           gameType: data.gameType ?? null,
           compareAtPrice: data.compareAtPrice ?? null,
           imageUrl: data.imageUrl || null,
+          galleryUrls: data.galleryUrls ?? [],
         })
         .returning();
 
@@ -84,9 +89,13 @@ export async function POST(request: Request) {
       return { ...prod, variants: insertedVariants };
     });
 
+    revalidateCatalogTags(CACHE_TAGS.products, CACHE_TAGS.catalog);
     return NextResponse.json({ product: created }, { status: 201 });
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Could not create product";
-    return NextResponse.json({ error: msg }, { status: 409 });
+    const { status, message } = sanitizeDbError(err, {
+      uniqueMessage: "A product with this slug already exists.",
+      fallbackMessage: "Could not create product.",
+    });
+    return NextResponse.json({ error: message }, { status });
   }
 }

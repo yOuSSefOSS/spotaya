@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
+import { NextResponse } from "next/server";
+import { verifySameOrigin } from "./security";
 
 export const ADMIN_COOKIE = "spotaya_admin";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
@@ -11,6 +13,12 @@ function getSecret(): string {
     throw new Error("ADMIN_SESSION_SECRET must be configured in production (at least 16 chars).");
   }
   return "spotaya-local-dev-session-secret-change-in-prod";
+}
+
+export function isAdminSessionSecretConfigured(): boolean {
+  const configured = process.env.ADMIN_SESSION_SECRET;
+  if (configured && configured.length >= 16) return true;
+  return process.env.NODE_ENV !== "production";
 }
 
 export function getAdminPasswordConfig(): { password: string | null; isDevDefault: boolean } {
@@ -63,10 +71,24 @@ export async function isAdminAuthenticated(): Promise<boolean> {
   return verifyAdminToken(store.get(ADMIN_COOKIE)?.value);
 }
 
+/**
+ * Guard for mutating `/api/admin/*` route handlers.
+ * Verifies BOTH authenticated session cookie AND same-origin Origin/Referer header.
+ */
+export async function guardAdminMutation(request: Request): Promise<NextResponse | null> {
+  if (!verifySameOrigin(request)) {
+    return NextResponse.json({ error: "Forbidden cross-origin request" }, { status: 403 });
+  }
+  if (!(await isAdminAuthenticated())) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  return null;
+}
+
 export function adminCookieOptions() {
   return {
     httpOnly: true,
-    sameSite: "lax" as const,
+    sameSite: "strict" as const,
     secure: process.env.NODE_ENV === "production",
     path: "/",
     maxAge: SESSION_TTL_SECONDS,

@@ -2,6 +2,13 @@
 
 import { useId } from "react";
 import type { Category, ChairTier, GameType, Pattern } from "@/db/schema";
+import { getUploadThumbUrl } from "@/lib/format";
+
+export type BundleSlotColorPreview = {
+  colorHex: string;
+  accentHex?: string | null;
+  pattern: Pattern;
+};
 
 type ProductVisualProps = {
   slug: string;
@@ -16,6 +23,10 @@ type ProductVisualProps = {
   placeholderLabel?: string;
   isBundle?: boolean;
   unlocksTrunkOrganizer?: boolean;
+  /** Localized gift badge text inside bundle illustration (omit or pass null to hide). */
+  giftBadgeLabel?: string | null;
+  /** Optional live colorway selections from BundleBuilderClient to render dynamically. */
+  bundleSlotColors?: BundleSlotColorPreview[];
   compact?: boolean;
   className?: string;
 };
@@ -23,7 +34,7 @@ type ProductVisualProps = {
 /**
  * Renders the client's real photo when `imageUrl` is provided,
  * otherwise renders Modern Street-Spot vector product artwork on a dual-theme
- * studio pedestal stage tinted dynamically to the selected colorway.
+ * studio pedestal stage tinted dynamically to the selected colorway(s).
  */
 export function ProductVisual({
   slug,
@@ -38,6 +49,8 @@ export function ProductVisual({
   placeholderLabel,
   isBundle = false,
   unlocksTrunkOrganizer = false,
+  giftBadgeLabel,
+  bundleSlotColors,
   compact = false,
   className = "",
 }: ProductVisualProps) {
@@ -45,15 +58,19 @@ export function ProductVisual({
   const leafPatternId = `leaf-${uid}`;
 
   if (imageUrl) {
+    const thumbUrl = getUploadThumbUrl(imageUrl);
     return (
       <div className={`relative overflow-hidden studio-stage ${className}`}>
-        {/* Dynamic admin-uploaded (/api/uploads/*) and arbitrary external product photo URLs */}
+        {/* Dynamic admin-uploaded (/api/uploads/*), Supabase Storage, or external product photo URLs */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={imageUrl}
+          src={compact && thumbUrl ? thumbUrl : imageUrl}
+          srcSet={thumbUrl ? `${thumbUrl} 480w, ${imageUrl} 1400w` : undefined}
+          sizes={compact ? "96px" : "(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"}
           alt={name}
           className="h-full w-full object-cover"
           loading="lazy"
+          decoding="async"
         />
       </div>
     );
@@ -63,11 +80,20 @@ export function ProductVisual({
   const isPro = tier === "pro" || slug.includes("pro");
   const isWinterBundle = slug.includes("winter");
 
+  const slotFill = (index: number, fallback: string) => {
+    const slot = bundleSlotColors?.[index];
+    if (!slot) return fallback;
+    if (slot.pattern === "leaf") return `url(#${leafPatternId})`;
+    return slot.colorHex || fallback;
+  };
+
+  const resolvedGiftBadge =
+    giftBadgeLabel !== undefined ? giftBadgeLabel : unlocksTrunkOrganizer ? "+2 GIFTS" : null;
+
   return (
     <div
       className={`relative overflow-hidden studio-stage flex items-center justify-center select-none ${className}`}
     >
-      {/* Subtle architectural dot backdrop inside product studio */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 opacity-30 dark:opacity-25"
@@ -84,7 +110,6 @@ export function ProductVisual({
         aria-label={name}
       >
         <defs>
-          {/* Multi-color stacked botanical leaf print for patterned chair variants */}
           <pattern id={leafPatternId} width="44" height="44" patternUnits="userSpaceOnUse">
             <rect width="44" height="44" fill={colorHex || "#E6DCC4"} />
             <path d="M6 26 C8 14, 20 10, 26 16 C22 26, 14 29, 6 26 Z" fill={accentHex || "#2F5A3B"} />
@@ -96,17 +121,16 @@ export function ProductVisual({
           </pattern>
         </defs>
 
-        {/* Ground contact shadow */}
         <ellipse cx="160" cy="224" rx="96" ry="13" fill="#000000" opacity="0.18" />
 
         {isBundle ? (
           isWinterBundle ? (
             <g>
               <g transform="translate(26, 34) scale(0.66)">
-                <HoodieBlanketArtwork fill="#22304A" />
+                <HoodieBlanketArtwork fill={slotFill(0, "#22304A")} />
               </g>
               <g transform="translate(114, 34) scale(0.66)">
-                <HoodieBlanketArtwork fill="#2E4B36" />
+                <HoodieBlanketArtwork fill={slotFill(1, "#2E4B36")} />
               </g>
               <g transform="translate(106, 134) scale(0.42)">
                 <GameBoxArtwork primary="#233044" accent="#FCAC09" />
@@ -115,26 +139,37 @@ export function ProductVisual({
           ) : (
             <g>
               <g transform="translate(2, 46) scale(0.5)">
-                <ChairArtwork fill="#D9C8A9" isPro={isPro} />
+                <ChairArtwork fill={slotFill(0, "#D9C8A9")} isPro={isPro} />
               </g>
               <g transform="translate(60, 42) scale(0.5)">
-                <ChairArtwork fill="#22304A" isPro={isPro} />
+                <ChairArtwork fill={slotFill(1, "#22304A")} isPro={isPro} />
               </g>
               <g transform="translate(122, 42) scale(0.5)">
-                <ChairArtwork fill="#2E4B36" isPro={isPro} />
+                <ChairArtwork fill={slotFill(2, "#2E4B36")} isPro={isPro} />
               </g>
               <g transform="translate(182, 46) scale(0.5)">
-                <ChairArtwork fill={isPro ? `url(#${leafPatternId})` : "#D9C8A9"} isPro={isPro} />
+                <ChairArtwork
+                  fill={slotFill(3, isPro ? `url(#${leafPatternId})` : "#D9C8A9")}
+                  isPro={isPro}
+                />
               </g>
               <g transform="translate(76, 118) scale(0.54)">
                 <TableArtwork />
               </g>
-              {unlocksTrunkOrganizer && (
-                <g transform="translate(222, 160)">
-                  <rect x="0" y="0" width="80" height="25" rx="12.5" fill="#02421F" stroke="#FCAC09" strokeWidth="1.2" />
+              {resolvedGiftBadge && (
+                <g transform="translate(216, 160)">
+                  <rect x="0" y="0" width="88" height="25" rx="12.5" fill="#02421F" stroke="#FCAC09" strokeWidth="1.2" />
                   <circle cx="14" cy="12.5" r="5" fill="#FCAC09" />
-                  <text x="25" y="16" fontSize="9.5" fontWeight="700" fill="#FFFFFF" fontFamily="sans-serif">
-                    +2 GIFTS
+                  <text
+                    x="53"
+                    y="16"
+                    textAnchor="middle"
+                    fontSize="9.5"
+                    fontWeight="700"
+                    fill="#FFFFFF"
+                    fontFamily="sans-serif"
+                  >
+                    {resolvedGiftBadge}
                   </text>
                 </g>
               )}
@@ -375,7 +410,7 @@ function OrganizerArtwork() {
   );
 }
 
-/** Accessible colorway swatch with tactile spring hover and dual-theme contrast ring. */
+/** Accessible colorway swatch with 44px touch target hit area and crisp visual indicator. */
 export function ColorSwatch({
   name,
   colorHex,
@@ -395,7 +430,8 @@ export function ColorSwatch({
   onClick?: () => void;
   size?: "sm" | "md";
 }) {
-  const dim = size === "sm" ? "h-6 w-6" : "h-8 w-8";
+  const visualDim = size === "sm" ? "h-6 w-6" : "h-8 w-8";
+  const hitDim = size === "sm" ? "h-11 w-11 -mx-1" : "h-11 w-11 -m-1.5";
   const background =
     pattern === "leaf"
       ? `conic-gradient(from 40deg, ${colorHex} 0 25%, ${accentHex || "#2F5A3B"} 25% 55%, #F59E0B 55% 78%, #9E4B32 78% 100%)`
@@ -409,18 +445,24 @@ export function ColorSwatch({
       title={name}
       aria-label={name}
       aria-pressed={selected}
-      className={`relative ${dim} rounded-full transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ochre ${
-        selected
-          ? "ring-2 ring-ochre ring-offset-2 ring-offset-surface scale-110 shadow-md"
-          : "ring-1 ring-black/20 dark:ring-white/25 hover:scale-115 active:scale-95"
-      } ${disabled ? "opacity-35 cursor-not-allowed hover:scale-100" : ""}`}
-      style={{ background }}
+      className={`group/swatch relative inline-flex ${hitDim} items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ochre ${
+        disabled ? "cursor-not-allowed" : ""
+      }`}
     >
-      {disabled && (
-        <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <span className="h-[1.5px] w-full -rotate-45 bg-ink/80" />
-        </span>
-      )}
+      <span
+        className={`relative ${visualDim} rounded-full transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          selected
+            ? "ring-2 ring-ochre ring-offset-2 ring-offset-surface scale-110 shadow-md"
+            : "ring-1 ring-black/20 dark:ring-white/25 group-hover/swatch:scale-110 group-active/swatch:scale-95"
+        } ${disabled ? "opacity-35 group-hover/swatch:scale-100" : ""}`}
+        style={{ background }}
+      >
+        {disabled && (
+          <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <span className="h-[1.5px] w-full -rotate-45 bg-ink/80" />
+          </span>
+        )}
+      </span>
     </button>
   );
 }

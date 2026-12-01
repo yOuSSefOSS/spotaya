@@ -1,6 +1,7 @@
 import "@fontsource-variable/outfit";
 import "@fontsource-variable/readex-pro";
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { ClickSparkProvider } from "@/components/motion/ClickSparkProvider";
 import { ThemeInitScript, ThemeProvider } from "@/components/ThemeProvider";
@@ -15,12 +16,13 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const authed = await isAdminAuthenticated();
+  const [authed, reqHeaders] = await Promise.all([isAdminAuthenticated(), headers()]);
+  const nonce = reqHeaders.get("x-nonce") ?? undefined;
 
   return (
     <html lang="en" dir="ltr" suppressHydrationWarning>
       <head>
-        <ThemeInitScript />
+        <ThemeInitScript nonce={nonce} />
       </head>
       <body className="min-h-screen bg-canvas text-ink selection:bg-ochre/30">
         <ThemeProvider>

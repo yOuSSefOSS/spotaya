@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { Locale } from "@/i18n/config";
 import { fmt, getDictionary } from "@/i18n";
+import { trackAnalyticsEvent } from "@/lib/analytics";
 import { formatMoney } from "@/lib/format";
 import type { ProductWithVariants } from "@/lib/pricing";
 import { useCart } from "./CartProvider";
@@ -29,9 +30,18 @@ export function ProductCard({
   const inStock = Boolean(selected && selected.stock > 0);
   const tagline = locale === "ar" ? product.taglineAr : product.taglineEn;
 
+  const isWinterOnly = product.seasons.length === 1 && product.seasons[0] === "winter";
+  const isSummerOnly = product.seasons.length === 1 && product.seasons[0] === "summer";
+
   const handleAdd = () => {
     if (!selected || !inStock) return;
     addProduct(product.id, selected.id, 1, true);
+    trackAnalyticsEvent("AddToCart", {
+      contentId: product.slug,
+      contentName: `${product.name} - ${selected.name}`,
+      value: product.price,
+      numItems: 1,
+    });
     setJustAdded(true);
     setTimeout(() => setJustAdded(false), 1400);
   };
@@ -60,7 +70,6 @@ export function ProductCard({
           className="h-full w-full"
         />
 
-        {/* Subtle bottom vignette fade on hover */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/15 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"
@@ -80,9 +89,14 @@ export function ProductCard({
               {dict.product.tiers[product.tier]}
             </span>
           )}
-          {product.seasons.includes("winter") && product.seasons.length === 1 && (
+          {isWinterOnly && (
             <span className="rounded-full bg-[#0c1a2a]/90 backdrop-blur-md border border-white/15 px-3 py-1 text-[11px] font-semibold text-white">
               {dict.nav.winter}
+            </span>
+          )}
+          {isSummerOnly && (
+            <span className="rounded-full bg-[#b86b38]/95 backdrop-blur-md border border-white/20 px-3 py-1 text-[11px] font-semibold text-white">
+              {dict.nav.summer}
             </span>
           )}
           {selected && selected.stock > 0 && selected.stock <= 5 && (
@@ -94,14 +108,15 @@ export function ProductCard({
         </div>
       </Link>
 
-      <div className="flex flex-1 flex-col p-5">
-        <div className="flex items-start justify-between gap-2 min-h-[2.75rem]">
+      <div className="flex flex-1 flex-col p-4 sm:p-5">
+        <div className="flex items-start justify-between gap-2 min-h-[2.5rem]">
           <Link
             href={`/${locale}/products/${product.slug}`}
             className="text-base font-bold text-ink group-hover:text-pine-text transition-colors"
-            dir="ltr"
           >
-            {product.name}
+            <span dir="ltr" className="inline-block">
+              {product.name}
+            </span>
           </Link>
           <div className="text-end shrink-0">
             <p className="text-base font-extrabold text-ink">{formatMoney(product.price, locale)}</p>
@@ -119,7 +134,7 @@ export function ProductCard({
 
         {/* Colorway Swatches */}
         {activeVariants.length > 1 && (
-          <div className="mt-4 flex items-center justify-between gap-2 rounded-2xl border border-line/70 bg-canvas/60 px-3 py-2">
+          <div className="mt-3.5 flex items-center justify-between gap-2 rounded-2xl border border-line/70 bg-canvas/60 px-3 py-0.5">
             <div className="flex items-center gap-2">
               {activeVariants.map((variant) => (
                 <ColorSwatch
@@ -148,7 +163,7 @@ export function ProductCard({
             type="button"
             disabled={!inStock}
             onClick={handleAdd}
-            className={`glare-btn flex-1 rounded-full px-4 py-2.5 text-xs sm:text-sm font-bold ${
+            className={`glare-btn flex-1 min-h-[44px] rounded-full px-4 py-2.5 text-xs sm:text-sm font-bold ${
               !inStock
                 ? "bg-canvas-deep text-ink-muted cursor-not-allowed"
                 : justAdded
@@ -165,7 +180,7 @@ export function ProductCard({
 
           <Link
             href={`/${locale}/products/${product.slug}`}
-            className="group/view inline-flex items-center gap-1 rounded-full border border-line bg-canvas/70 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-ink hover:border-pine/60 hover:text-pine-text transition-all duration-200 hover:-translate-y-0.5 active:scale-95"
+            className="group/view inline-flex min-h-[44px] items-center gap-1 rounded-full border border-line bg-canvas/70 px-4 py-2.5 text-xs sm:text-sm font-semibold text-ink hover:border-pine/60 hover:text-pine-text transition-all duration-200 hover:-translate-y-0.5 active:scale-95"
           >
             <span>{dict.common.viewDetails}</span>
             <span

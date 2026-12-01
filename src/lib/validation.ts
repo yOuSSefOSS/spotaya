@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ORDER_STATUSES, PAYMENT_STATUSES } from "@/db/schema";
+import { ORDER_SOURCES, ORDER_STATUSES, PAYMENT_STATUSES } from "@/db/schema";
 
 const safeExternalUrlSchema = z
   .string()
@@ -18,16 +18,12 @@ const safeExternalUrlSchema = z
     { message: "Must be a valid http:// or https:// URL" },
   );
 
-const safeImageUrlSchema = z
+const safeImageUrlCoreSchema = z
   .string()
   .trim()
   .max(500)
-  .nullable()
-  .optional()
-  .transform((v) => (v === "" ? null : v))
   .refine(
     (v) => {
-      if (v === null || v === undefined) return true;
       if (v.startsWith("/") && !v.startsWith("//")) return true;
       try {
         const u = new URL(v);
@@ -39,6 +35,23 @@ const safeImageUrlSchema = z
     { message: "Image URL must be a relative /path or http(s):// URL" },
   );
 
+const safeImageUrlSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .nullable()
+  .optional()
+  .transform((v) => (v === "" ? null : v))
+  .refine(
+    (v) => {
+      if (v === null || v === undefined) return true;
+      return safeImageUrlCoreSchema.safeParse(v).success;
+    },
+    { message: "Image URL must be a relative /path or http(s):// URL" },
+  );
+
+const safeGalleryUrlsSchema = z.array(safeImageUrlCoreSchema).max(10);
+
 const safeDateStringSchema = z
   .string()
   .trim()
@@ -48,6 +61,14 @@ const safeDateStringSchema = z
   .refine((v) => v === null || v === undefined || !Number.isNaN(Date.parse(v)), {
     message: "Invalid date value",
   });
+
+const pixelIdSchema = z
+  .string()
+  .trim()
+  .max(64)
+  .regex(/^[A-Za-z0-9_-]*$/, "Invalid tracking ID format")
+  .optional()
+  .default("");
 
 export const cartProductItemSchema = z.object({
   key: z.string().min(1).max(200),
@@ -103,6 +124,15 @@ export const checkoutSchema = z.object({
   notes: z.string().trim().max(500).nullable().optional(),
   paymentMethod: z.enum(["cod", "instapay"]),
   locale: z.enum(["en", "ar"]).default("en"),
+  utmSource: z.string().trim().max(120).nullable().optional(),
+  utmMedium: z.string().trim().max(120).nullable().optional(),
+  utmCampaign: z.string().trim().max(120).nullable().optional(),
+});
+
+export const manualOrderSchema = checkoutSchema.extend({
+  source: z.enum(ORDER_SOURCES).default("manual"),
+  adminNotes: z.string().trim().max(2000).nullable().optional(),
+  markConfirmed: z.boolean().optional().default(false),
 });
 
 export const trackOrderSchema = z.object({
@@ -115,7 +145,10 @@ export const adminOrderPatchSchema = z.object({
   paymentStatus: z.enum(PAYMENT_STATUSES).optional(),
   depositAmount: z.number().int().min(0).max(1000000).nullable().optional(),
   instapayReference: z.string().trim().max(120).nullable().optional(),
+  courierName: z.string().trim().max(80).nullable().optional(),
+  trackingNumber: z.string().trim().max(120).nullable().optional(),
   adminNotes: z.string().trim().max(2000).nullable().optional(),
+  restockReturned: z.boolean().optional(),
 });
 
 export const specRowSchema = z.object({
@@ -190,6 +223,7 @@ export const productInputSchema = z.object({
   specs: z.array(specRowSchema).max(20).default([]),
   seasons: z.array(z.enum(["core", "winter", "summer"])).min(1).default(["core"]),
   imageUrl: safeImageUrlSchema,
+  galleryUrls: safeGalleryUrlsSchema.default([]),
   returnable: z.boolean().default(false),
   giftOnly: z.boolean().default(false),
   active: z.boolean().default(true),
@@ -220,6 +254,7 @@ export const productPatchSchema = z.object({
   specs: z.array(specRowSchema).max(20).optional(),
   seasons: z.array(z.enum(["core", "winter", "summer"])).min(1).optional(),
   imageUrl: safeImageUrlSchema,
+  galleryUrls: safeGalleryUrlsSchema.optional(),
   returnable: z.boolean().optional(),
   giftOnly: z.boolean().optional(),
   active: z.boolean().optional(),
@@ -319,23 +354,35 @@ export const promoInputSchema = z
     },
   );
 
-export const promoPatchSchema = z.object({
-  code: z
-    .string()
-    .trim()
-    .toUpperCase()
-    .min(2)
-    .max(40)
-    .regex(/^[A-Z0-9_-]+$/)
-    .optional(),
-  type: z.enum(["percent", "fixed"]).optional(),
-  value: z.number().int().min(1).max(100000).optional(),
-  minSubtotal: z.number().int().min(0).max(1000000).optional(),
-  maxUses: z.number().int().min(1).max(1000000).nullable().optional(),
-  startsAt: safeDateStringSchema,
-  endsAt: safeDateStringSchema,
-  active: z.boolean().optional(),
-});
+export const promoPatchSchema = z
+  .object({
+    code: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .min(2)
+      .max(40)
+      .regex(/^[A-Z0-9_-]+$/)
+      .optional(),
+    type: z.enum(["percent", "fixed"]).optional(),
+    value: z.number().int().min(1).max(100000).optional(),
+    minSubtotal: z.number().int().min(0).max(1000000).optional(),
+    maxUses: z.number().int().min(1).max(1000000).nullable().optional(),
+    startsAt: safeDateStringSchema,
+    endsAt: safeDateStringSchema,
+    active: z.boolean().optional(),
+  })
+  .refine((d) => d.type !== "percent" || d.value === undefined || d.value <= 100, {
+    message: "Percent discount cannot exceed 100%",
+    path: ["value"],
+  })
+  .refine(
+    (d) => !d.startsAt || !d.endsAt || Date.parse(d.startsAt) < Date.parse(d.endsAt),
+    {
+      message: "End date must be after start date",
+      path: ["endsAt"],
+    },
+  );
 
 export const governorateUpdateSchema = z.object({
   id: z.number().int().positive(),
@@ -360,4 +407,7 @@ export const storeSettingsSchema = z.object({
   returnWindowDays: z.number().int().min(1).max(90),
   freeGameEnabled: z.boolean(),
   trunkOrganizerEnabled: z.boolean(),
+  metaPixelId: pixelIdSchema,
+  tiktokPixelId: pixelIdSchema,
+  gaMeasurementId: pixelIdSchema,
 });

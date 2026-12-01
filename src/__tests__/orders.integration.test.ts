@@ -1,10 +1,14 @@
+import fs from "node:fs";
+import path from "node:path";
 import { eq } from "drizzle-orm";
-import { beforeAll, describe, expect, it } from "vitest";
-import { createPgliteDb, type DB } from "@/db";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createPgliteHandle, type DB } from "@/db";
 import { productVariants, promoCodes } from "@/db/schema";
 import { getAllProductsWithVariants, getBundles } from "@/lib/catalog";
 import {
   getOrderByNumberAndToken,
+  getOrderKpis,
+  listOrdersPaginated,
   lookupOrderByNumberAndPhone,
   placeOrder,
   updateOrderAdmin,
@@ -12,9 +16,16 @@ import {
 
 describe("orders transactional integration (in-memory PGlite Postgres)", () => {
   let db: DB;
+  let closeDb: (() => Promise<void>) | null = null;
 
   beforeAll(async () => {
-    db = await createPgliteDb("memory://", { seed: true });
+    const handle = await createPgliteHandle("memory://", { seed: true });
+    db = handle.db;
+    closeDb = handle.close;
+  });
+
+  afterAll(async () => {
+    if (closeDb) await closeDb();
   });
 
   it("places a direct COD order <= 700 EGP with status 'new' and decrements stock", async () => {
@@ -64,7 +75,7 @@ describe("orders transactional integration (in-memory PGlite Postgres)", () => {
     expect(badToken).toBeNull();
   });
 
-  it("places a COD order > 700 EGP with 10% auto-discount and status 'pending_whatsapp'", async () => {
+  it("places a COD order at EGP 850 with 10% auto-discount AND direct COD (codDirectMax = 850)", async () => {
     const products = await getAllProductsWithVariants({ activeOnly: true }, db);
     const pro = products.find((p) => p.slug === "pro-trunk-chair")!;
     const leaf = pro.variants.find((v) => v.pattern === "leaf")!;
@@ -86,12 +97,47 @@ describe("orders transactional integration (in-memory PGlite Postgres)", () => {
     expect(res.ok).toBe(true);
     if (!res.ok) return;
 
-    expect(res.order.status).toBe("pending_whatsapp");
-    expect(res.order.requiresWhatsappConfirmation).toBe(true);
+    // 6-char unambiguous alphanumeric order number format
+    expect(res.order.number).toMatch(/^SPT-\d{4}-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/);
+    expect(res.order.status).toBe("new");
+    expect(res.order.requiresWhatsappConfirmation).toBe(false);
     expect(res.order.subtotal).toBe(850);
     expect(res.order.autoDiscount).toBe(85);
     expect(res.order.shippingFee).toBe(85);
     expect(res.order.total).toBe(850); // 850 - 85 + 85
+    expect(res.order.autoDiscountThresholdSnapshot).toBe(700);
+    expect(res.order.autoDiscountPercentSnapshot).toBe(10);
+    expect(res.order.codDirectMaxSnapshot).toBe(850);
+  });
+
+  it("places a COD order strictly > 850 EGP with 10% auto-discount and status 'pending_whatsapp'", async () => {
+    const products = await getAllProductsWithVariants({ activeOnly: true }, db);
+    const everyday = products.find((p) => p.slug === "everyday-trunk-chair")!;
+    const navy = everyday.variants.find((v) => v.name === "Navy")!;
+
+    const res = await placeOrder(
+      {
+        items: [{ key: `p:${everyday.id}:${navy.id}`, kind: "product", productId: everyday.id, variantId: navy.id, quantity: 2 }],
+        customerName: "Karim HighCOD",
+        phone: "01199887766",
+        governorateCode: "CAI",
+        city: "New Cairo",
+        address: "90th Street, Building 12",
+        paymentMethod: "cod",
+        locale: "en",
+      },
+      db,
+    );
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(res.order.status).toBe("pending_whatsapp");
+    expect(res.order.requiresWhatsappConfirmation).toBe(true);
+    expect(res.order.subtotal).toBe(900);
+    expect(res.order.autoDiscount).toBe(90);
+    expect(res.order.shippingFee).toBe(70);
+    expect(res.order.total).toBe(880); // 900 - 90 + 70
   });
 
   it("places an InstaPay Squad Trunk Kit order, deducts all bundle + gift stocks, and restores them on cancel", async () => {
@@ -266,5 +312,232 @@ describe("orders transactional integration (in-memory PGlite Postgres)", () => {
 
     // Restore stock for cleanliness
     await db.update(productVariants).set({ stock: forest.stock }).where(eq(productVariants.id, forest.id));
+  });
+
+  it("replays idempotent order submission without deducting stock twice", async () => {
+    const products = await getAllProductsWithVariants({ activeOnly: true }, db);
+    const table = products.find((p) => p.slug === "fold-flat-trunk-table")!;
+    const variant = table.variants[0];
+    const startStock = variant.stock;
+
+    const payload = {
+      items: [{ key: `p:${table.id}:${variant.id}`, kind: "product" as const, productId: table.id, variantId: variant.id, quantity: 1 }],
+      customerName: "Nour Idempotent",
+      phone: "01022223333",
+      governorateCode: "CAI",
+      city: "Dokki",
+      address: "10 Tahrir St",
+      paymentMethod: "cod" as const,
+      locale: "en" as const,
+      idempotencyKey: "idem-test-001",
+    };
+
+    const first = await placeOrder(payload, db);
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    expect(first.idempotentReplay).toBeFalsy();
+
+    const second = await placeOrder(payload, db);
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+    expect(second.idempotentReplay).toBe(true);
+    expect(second.order.id).toBe(first.order.id);
+    expect(second.order.number).toBe(first.order.number);
+
+    // A different customer phone reusing the same Idempotency-Key must be rejected (never leak receipt/accessToken)
+    const hijacked = await placeOrder(
+      {
+        ...payload,
+        customerName: "Different Caller",
+        phone: "01099998888",
+      },
+      db,
+    );
+    expect(hijacked.ok).toBe(false);
+    if (!hijacked.ok) expect(hijacked.reason).toBe("idempotency_conflict");
+
+    const [after] = await db.select().from(productVariants).where(eq(productVariants.id, variant.id));
+    expect(after.stock).toBe(startStock - 1);
+  });
+
+  it("restores and re-claims promo usedCount & stock on cancel/un-cancel, and blocks invalid transitions", async () => {
+    const products = await getAllProductsWithVariants({ activeOnly: true }, db);
+    const everyday = products.find((p) => p.slug === "everyday-trunk-chair")!;
+    const beige = everyday.variants.find((v) => v.name === "Beige")!;
+    const startStock = beige.stock;
+
+    await db.insert(promoCodes).values({
+      code: "RECLAIM1",
+      type: "fixed",
+      value: 60,
+      minSubtotal: 400,
+      maxUses: 1,
+    });
+
+    const placed = await placeOrder(
+      {
+        items: [{ key: `p:${everyday.id}:${beige.id}`, kind: "product", productId: everyday.id, variantId: beige.id, quantity: 1 }],
+        promoCode: "RECLAIM1",
+        customerName: "Mona Promo",
+        phone: "01033334444",
+        governorateCode: "CAI",
+        city: "Heliopolis",
+        address: "44 Merghany St",
+        paymentMethod: "cod",
+        locale: "en",
+      },
+      db,
+    );
+    expect(placed.ok).toBe(true);
+    if (!placed.ok) return;
+
+    const getUsed = async () =>
+      (await db.select().from(promoCodes).where(eq(promoCodes.code, "RECLAIM1")))[0].usedCount;
+    const getStock = async () =>
+      (await db.select().from(productVariants).where(eq(productVariants.id, beige.id)))[0].stock;
+
+    expect(await getUsed()).toBe(1);
+    expect(await getStock()).toBe(startStock - 1);
+
+    // Invalid direct jump new -> delivered is blocked
+    const badJump = await updateOrderAdmin(placed.order.id, { status: "delivered" }, db);
+    expect(badJump.ok).toBe(false);
+
+    // Cancel restores stock + promo usedCount
+    const cancelled = await updateOrderAdmin(placed.order.id, { status: "cancelled" }, db);
+    expect(cancelled.ok).toBe(true);
+    expect(await getUsed()).toBe(0);
+    expect(await getStock()).toBe(startStock);
+
+    // Un-cancel re-deducts stock + re-claims promo usedCount
+    const reopened = await updateOrderAdmin(placed.order.id, { status: "confirmed" }, db);
+    expect(reopened.ok).toBe(true);
+    expect(await getUsed()).toBe(1);
+    expect(await getStock()).toBe(startStock - 1);
+
+    // Cancel again, let another order consume RECLAIM1, then reopening first order must fail cleanly
+    await updateOrderAdmin(placed.order.id, { status: "cancelled" }, db);
+    expect(await getUsed()).toBe(0);
+
+    const competitor = await placeOrder(
+      {
+        items: [{ key: `p:${everyday.id}:${beige.id}`, kind: "product", productId: everyday.id, variantId: beige.id, quantity: 1 }],
+        promoCode: "RECLAIM1",
+        customerName: "Competitor",
+        phone: "01044445555",
+        governorateCode: "CAI",
+        city: "Maadi",
+        address: "1 Degla St",
+        paymentMethod: "cod",
+        locale: "en",
+      },
+      db,
+    );
+    expect(competitor.ok).toBe(true);
+    expect(await getUsed()).toBe(1);
+
+    const blockedReopen = await updateOrderAdmin(placed.order.id, { status: "confirmed" }, db);
+    expect(blockedReopen.ok).toBe(false);
+    // Stock and promo count stay consistent
+    expect(await getUsed()).toBe(1);
+    expect(await getStock()).toBe(startStock - 1);
+  });
+
+  it("supports optional restocking on returned orders and manual confirmed Instagram orders", async () => {
+    const products = await getAllProductsWithVariants({ activeOnly: true }, db);
+    const table = products.find((p) => p.slug === "fold-flat-trunk-table")!;
+    const variant = table.variants[0];
+    const beforeStock = variant.stock;
+
+    const manual = await placeOrder(
+      {
+        items: [{ key: `p:${table.id}:${variant.id}`, kind: "product", productId: table.id, variantId: variant.id, quantity: 1 }],
+        customerName: "IG Customer",
+        phone: "01066667777",
+        governorateCode: "CAI",
+        city: "New Cairo",
+        address: "5th Settlement",
+        paymentMethod: "cod",
+        locale: "ar",
+        source: "instagram",
+        markConfirmed: true,
+        utmSource: "instagram",
+        utmCampaign: "winter-drop",
+      },
+      db,
+    );
+    expect(manual.ok).toBe(true);
+    if (!manual.ok) return;
+    expect(manual.order.status).toBe("confirmed");
+    expect(manual.order.source).toBe("instagram");
+    expect(manual.order.utmCampaign).toBe("winter-drop");
+
+    const ship = await updateOrderAdmin(
+      manual.order.id,
+      { status: "shipped", courierName: "Bosta", trackingNumber: "BST-9991" },
+      db,
+    );
+    expect(ship.ok).toBe(true);
+    const deliver = await updateOrderAdmin(manual.order.id, { status: "delivered" }, db);
+    expect(deliver.ok).toBe(true);
+
+    // Delivered -> confirmed must be blocked
+    const invalidBack = await updateOrderAdmin(manual.order.id, { status: "confirmed" }, db);
+    expect(invalidBack.ok).toBe(false);
+
+    // Return WITH restockReturned = true restores stock
+    const ret = await updateOrderAdmin(
+      manual.order.id,
+      { status: "returned", restockReturned: true },
+      db,
+    );
+    expect(ret.ok).toBe(true);
+    const [after] = await db.select().from(productVariants).where(eq(productVariants.id, variant.id));
+    expect(after.stock).toBe(beforeStock);
+
+    // Returned is terminal
+    const afterTerminal = await updateOrderAdmin(manual.order.id, { status: "cancelled" }, db);
+    expect(afterTerminal.ok).toBe(false);
+
+    // SQL paginated query + search by tracking number + KPIs
+    const foundByTracking = await listOrdersPaginated({ query: "BST-9991", page: 1, pageSize: 10 }, db);
+    expect(foundByTracking.totalCount).toBe(1);
+    expect(foundByTracking.orders[0].id).toBe(manual.order.id);
+
+    const kpis = await getOrderKpis({}, db);
+    expect(kpis.totalOrders).toBeGreaterThanOrEqual(5);
+    expect(kpis.activeRevenue).toBeGreaterThan(0);
+  });
+
+  it("upgrades legacy codDirectMax = 700 to 850 during 0001_launch_hardening.sql migration", async () => {
+    const { PGlite } = await import("@electric-sql/pglite");
+    const client = new PGlite();
+    try {
+      const m0 = fs
+        .readFileSync(path.join(process.cwd(), "drizzle", "0000_init.sql"), "utf8")
+        .split("--> statement-breakpoint");
+      for (const stmt of m0) {
+        if (stmt.trim()) await client.exec(stmt);
+      }
+
+      await client.query(
+        `INSERT INTO settings (id, data) VALUES (1, '{"codDirectMax":700,"autoDiscountThreshold":700}'::jsonb)`,
+      );
+
+      const m1 = fs
+        .readFileSync(path.join(process.cwd(), "drizzle", "0001_launch_hardening.sql"), "utf8")
+        .split("--> statement-breakpoint");
+      for (const stmt of m1) {
+        if (stmt.trim()) await client.exec(stmt);
+      }
+
+      const res = await client.query<{ data: { codDirectMax: number; autoDiscountThreshold: number } }>(
+        `SELECT data FROM settings WHERE id = 1`,
+      );
+      expect(res.rows[0].data.codDirectMax).toBe(850);
+      expect(res.rows[0].data.autoDiscountThreshold).toBe(700);
+    } finally {
+      await client.close();
+    }
   });
 });

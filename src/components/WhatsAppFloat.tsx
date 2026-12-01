@@ -6,7 +6,7 @@ import { whatsappLink } from "@/lib/format";
 
 /**
  * Minimal, compact, unobtrusive floating WhatsApp button (client decision).
- * Features a soft emerald breathing pulse ring and a sleek peek tooltip on hover.
+ * Automatically respects iOS safe-area-inset-bottom and lifts above sticky mobile CTA bars.
  */
 export function WhatsAppFloat({
   locale,
@@ -25,7 +25,7 @@ export function WhatsAppFloat({
       rel="noreferrer"
       aria-label={dict.whatsapp.label}
       title={dict.whatsapp.label}
-      className="group fixed bottom-5 end-5 z-30 flex items-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1C8A4B] rounded-full"
+      className="whatsapp-fab-pos group fixed end-4 sm:end-5 z-30 flex items-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1C8A4B] rounded-full"
     >
       {/* Subtle peek pill revealed on desktop hover */}
       <span className="pointer-events-none hidden sm:inline-flex items-center rounded-full border border-line glass-panel px-3 py-1.5 text-[11px] font-semibold text-ink shadow-lg opacity-0 translate-x-2 rtl:-translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]">

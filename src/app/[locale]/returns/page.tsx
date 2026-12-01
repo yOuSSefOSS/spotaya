@@ -1,9 +1,26 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Magnetic } from "@/components/motion/Magnetic";
-import { isLocale } from "@/i18n/config";
+import { isLocale, type Locale } from "@/i18n/config";
 import { fmt, getDictionary } from "@/i18n";
 import { getStoreSettings } from "@/lib/catalog";
 import { whatsappLink } from "@/lib/format";
+
+export async function generateMetadata(props: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await props.params;
+  const resolved: Locale = isLocale(locale) ? locale : "en";
+  const dict = getDictionary(resolved);
+  return {
+    title: dict.returns.title,
+    description: dict.returns.intro,
+    alternates: {
+      canonical: `/${resolved}/returns`,
+      languages: { en: "/en/returns", ar: "/ar/returns", "x-default": "/en/returns" },
+    },
+  };
+}
 
 export default async function ReturnsPage(props: PageProps<"/[locale]/returns">) {
   const { locale } = await props.params;
@@ -13,7 +30,7 @@ export default async function ReturnsPage(props: PageProps<"/[locale]/returns">)
   const settings = await getStoreSettings();
 
   return (
-    <div className="mx-auto max-w-3xl px-4 sm:px-6 py-12 sm:py-16 space-y-8">
+    <div className="mx-auto max-w-3xl px-4 sm:px-6 py-10 sm:py-16 space-y-8">
       <div className="space-y-2">
         <p className="text-xs font-bold uppercase tracking-[0.18em] text-pine-text">
           {locale === "ar" ? "سياسة واضحة" : "POLICY"}
@@ -24,12 +41,12 @@ export default async function ReturnsPage(props: PageProps<"/[locale]/returns">)
         <p className="text-base text-ink-muted leading-relaxed">{dict.returns.intro}</p>
       </div>
 
-      <div className="surface-card rounded-3xl p-6 sm:p-8 space-y-6">
-        <ul className="space-y-4">
+      <div className="surface-card rounded-3xl p-5 sm:p-8 space-y-6">
+        <ul className="space-y-3.5 sm:space-y-4">
           {dict.returns.points.map((point, i) => (
             <li
               key={i}
-              className="flex items-start gap-4 rounded-2xl border border-line/70 bg-canvas/60 p-4 text-sm sm:text-base text-ink leading-relaxed hover:border-pine/40 transition-colors"
+              className="flex items-start gap-3.5 sm:gap-4 rounded-2xl border border-line/70 bg-canvas/60 p-4 text-sm sm:text-base text-ink leading-relaxed hover:border-pine/40 transition-colors"
             >
               <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-pine/15 text-xs font-extrabold text-pine-text">
                 0{i + 1}
@@ -45,7 +62,7 @@ export default async function ReturnsPage(props: PageProps<"/[locale]/returns">)
               href={whatsappLink(settings.whatsappNumber, dict.returns.whatsappMessage)}
               target="_blank"
               rel="noreferrer"
-              className="glare-btn inline-flex items-center justify-center gap-2 rounded-full bg-pine px-7 py-3.5 text-sm font-bold text-white shadow-lg shadow-pine/25 hover:bg-pine-dark"
+              className="glare-btn inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-pine px-7 py-3.5 text-sm font-bold text-white shadow-lg shadow-pine/25 hover:bg-pine-dark"
             >
               <span>{dict.returns.cta}</span>
               <span aria-hidden="true">{locale === "ar" ? "←" : "→"}</span>

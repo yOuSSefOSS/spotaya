@@ -1,14 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Bundle, StoreSettings } from "@/db/schema";
 import type { Locale } from "@/i18n/config";
 import { fmt, getDictionary } from "@/i18n";
+import { trackAnalyticsEvent } from "@/lib/analytics";
 import { formatMoney } from "@/lib/format";
 import type { ProductWithVariants } from "@/lib/pricing";
-import { useCart } from "./CartProvider";
+import { MAX_BUNDLE_QTY, useCart } from "./CartProvider";
 import { SpotlightCard } from "./motion/SpotlightCard";
-import { ProductVisual } from "./ProductVisual";
+import { ProductVisual, type BundleSlotColorPreview } from "./ProductVisual";
 
 type SlotPick = {
   productId: number;
@@ -32,9 +33,16 @@ export function BundleBuilderClient({
   const { addBundle } = useCart();
 
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  const variantById = useMemo(() => {
+    const map = new Map<number, ProductWithVariants["variants"][number]>();
+    for (const p of products) {
+      for (const v of p.variants) map.set(v.id, v);
+    }
+    return map;
+  }, [products]);
 
-  const [picks, setPicks] = useState<Record<string, SlotPick>>(() => {
-    const initial: Record<string, SlotPick> = {};
+  const buildMixPicks = () => {
+    const next: Record<string, SlotPick> = {};
     const usageCount = new Map<number, number>();
 
     bundle.slots.forEach((slot, slotIndex) => {
@@ -50,15 +58,34 @@ export function BundleBuilderClient({
 
         if (candidate) {
           usageCount.set(candidate.id, (usageCount.get(candidate.id) ?? 0) + 1);
-          initial[slot.key] = { productId: prod.id, variantId: candidate.id };
+          next[slot.key] = { productId: prod.id, variantId: candidate.id };
           break;
         }
       }
     });
-    return initial;
-  });
+    return next;
+  };
 
+  const [picks, setPicks] = useState<Record<string, SlotPick>>(buildMixPicks);
+  const [bundleQty, setBundleQty] = useState(1);
   const [added, setAdded] = useState(false);
+
+  // Fire ViewContent analytics
+  useEffect(() => {
+    trackAnalyticsEvent("ViewContent", {
+      contentId: bundle.slug,
+      contentName: bundle.name,
+      value: bundle.price,
+    });
+  }, [bundle.slug, bundle.name, bundle.price]);
+
+  // Coordinate sticky mobile CTA bar with WhatsAppFloat
+  useEffect(() => {
+    document.body.dataset.stickyCta = "true";
+    return () => {
+      delete document.body.dataset.stickyCta;
+    };
+  }, []);
 
   const selectedCounts = useMemo(() => {
     const map = new Map<number, number>();
@@ -73,19 +100,103 @@ export function BundleBuilderClient({
   const progressPct =
     bundle.slots.length > 0 ? Math.round((completedCount / bundle.slots.length) * 100) : 100;
 
-  const stockExceeded = useMemo(() => {
-    for (const [vid, count] of selectedCounts.entries()) {
-      for (const p of products) {
-        const v = p.variants.find((x) => x.id === vid);
-        if (v && count > v.stock) return true;
+  const maxBundlesPossible = useMemo(() => {
+    if (!allSlotsComplete || selectedCounts.size === 0) return 0;
+    let max = MAX_BUNDLE_QTY;
+    for (const [vid, countPerBundle] of selectedCounts.entries()) {
+      const stock = variantById.get(vid)?.stock ?? 0;
+      max = Math.min(max, Math.floor(stock / countPerBundle));
+    }
+    return Math.max(0, max);
+  }, [allSlotsComplete, selectedCounts, variantById]);
+
+  const stockExceeded = allSlotsComplete && (maxBundlesPossible < bundleQty || maxBundlesPossible === 0);
+
+  // Build live slot colorway preview array for ProductVisual
+  const bundleSlotColors = useMemo<BundleSlotColorPreview[]>(() => {
+    return bundle.slots.map((slot) => {
+      const pick = picks[slot.key];
+      const v = pick ? variantById.get(pick.variantId) : undefined;
+      return {
+        colorHex: v?.colorHex ?? "#D9C8A9",
+        accentHex: v?.accentHex ?? null,
+        pattern: v?.pattern ?? "solid",
+      };
+    });
+  }, [bundle.slots, picks, variantById]);
+
+  // Determine whether presets make sense (2+ slots share a product with 2+ active variants)
+  const primaryMultiSlotProduct = useMemo(() => {
+    const freq = new Map<number, number>();
+    for (const slot of bundle.slots) {
+      const pid = slot.productIds[0];
+      if (pid) freq.set(pid, (freq.get(pid) ?? 0) + 1);
+    }
+    for (const [pid, count] of freq.entries()) {
+      if (count >= 2) {
+        const prod = productById.get(pid);
+        if (prod && prod.variants.filter((v) => v.active && v.stock > 0).length >= 2) {
+          return prod;
+        }
       }
     }
-    return false;
-  }, [selectedCounts, products]);
+    return null;
+  }, [bundle.slots, productById]);
+
+  const applyAllSameColor = (variantId?: number) => {
+    if (!primaryMultiSlotProduct) return;
+    const firstSlot = bundle.slots.find((s) => s.productIds.includes(primaryMultiSlotProduct.id));
+    const targetVarId = variantId ?? (firstSlot ? picks[firstSlot.key]?.variantId : undefined);
+    const activeVars = primaryMultiSlotProduct.variants.filter((v) => v.active && v.stock > 0);
+    const targetVar = activeVars.find((v) => v.id === targetVarId);
+    if (!targetVar) return;
+
+    setPicks((prev) => {
+      const next = { ...prev };
+      const usage = new Map<number, number>();
+      // Seed usage from unrelated slots so aggregate stock stays strictly respected
+      for (const slot of bundle.slots) {
+        if (slot.productIds.includes(primaryMultiSlotProduct.id)) continue;
+        const p = next[slot.key];
+        if (p) usage.set(p.variantId, (usage.get(p.variantId) ?? 0) + 1);
+      }
+      for (const slot of bundle.slots) {
+        if (!slot.productIds.includes(primaryMultiSlotProduct.id)) continue;
+        if ((usage.get(targetVar.id) ?? 0) < targetVar.stock) {
+          next[slot.key] = { productId: primaryMultiSlotProduct.id, variantId: targetVar.id };
+          usage.set(targetVar.id, (usage.get(targetVar.id) ?? 0) + 1);
+        } else {
+          const fallback = activeVars.find((v) => (usage.get(v.id) ?? 0) < v.stock);
+          if (fallback) {
+            next[slot.key] = { productId: primaryMultiSlotProduct.id, variantId: fallback.id };
+            usage.set(fallback.id, (usage.get(fallback.id) ?? 0) + 1);
+          }
+        }
+      }
+      return next;
+    });
+    setBundleQty(1);
+  };
+
+  const applyMixPreset = () => {
+    setPicks(buildMixPicks());
+    setBundleQty(1);
+  };
 
   const savings = Math.max(0, separateTotal - bundle.price);
   const tagline = locale === "ar" ? bundle.taglineAr : bundle.taglineEn;
   const description = locale === "ar" ? bundle.descriptionAr : bundle.descriptionEn;
+
+  const showFreeGame = settings.freeGameEnabled;
+  const showTrunkOrganizer = bundle.unlocksTrunkOrganizer && settings.trunkOrganizerEnabled;
+  const showGiftsCard = showFreeGame || showTrunkOrganizer;
+  const enabledGiftCount = (showFreeGame ? 1 : 0) + (showTrunkOrganizer ? 1 : 0);
+  const giftBadgeLabel =
+    enabledGiftCount > 0
+      ? locale === "ar"
+        ? `+${enabledGiftCount} هدية`
+        : `+${enabledGiftCount} ${enabledGiftCount === 1 ? "GIFT" : "GIFTS"}`
+      : null;
 
   const handleAdd = () => {
     if (!allSlotsComplete || stockExceeded) return;
@@ -94,255 +205,376 @@ export function BundleBuilderClient({
       productId: picks[slot.key].productId,
       variantId: picks[slot.key].variantId,
     }));
-    addBundle(bundle.id, selections, 1, true);
+    addBundle(bundle.id, selections, bundleQty, true);
+    trackAnalyticsEvent("AddToCart", {
+      contentId: bundle.slug,
+      contentName: bundle.name,
+      value: bundle.price * bundleQty,
+      numItems: bundleQty,
+    });
     setAdded(true);
     setTimeout(() => setAdded(false), 1500);
   };
 
   return (
-    <div className="grid gap-10 lg:grid-cols-12 lg:items-start">
-      {/* Left: Visual + Unlocked Free Gifts Card */}
-      <div className="lg:col-span-5 space-y-5 lg:sticky lg:top-28">
-        <SpotlightCard
-          accent={bundle.unlocksTrunkOrganizer ? "amber" : "emerald"}
-          lift={false}
-          className="group overflow-hidden rounded-[2rem]"
-        >
-          <div className="aspect-[4/3]">
-            <ProductVisual
-              slug={bundle.slug}
-              name={bundle.name}
-              imageUrl={bundle.imageUrl}
-              isBundle
-              unlocksTrunkOrganizer={bundle.unlocksTrunkOrganizer}
-              placeholderLabel={dict.common.placeholderNote}
-              className="h-full w-full"
-            />
-          </div>
-        </SpotlightCard>
+    <>
+      <div className="grid gap-8 lg:gap-10 lg:grid-cols-12 lg:items-start pb-20 md:pb-0">
+        {/* Left: Live Visual Preview + Unlocked Free Gifts Card */}
+        <div className="min-w-0 lg:col-span-5 space-y-5 lg:sticky lg:top-28">
+          <SpotlightCard
+            accent={bundle.unlocksTrunkOrganizer ? "amber" : "emerald"}
+            lift={false}
+            className="group overflow-hidden rounded-[1.75rem] sm:rounded-[2rem]"
+          >
+            <div className="aspect-[4/3]">
+              <ProductVisual
+                slug={bundle.slug}
+                name={bundle.name}
+                imageUrl={bundle.imageUrl}
+                isBundle
+                unlocksTrunkOrganizer={bundle.unlocksTrunkOrganizer}
+                giftBadgeLabel={giftBadgeLabel}
+                bundleSlotColors={bundleSlotColors}
+                placeholderLabel={dict.common.placeholderNote}
+                className="h-full w-full"
+              />
+            </div>
+          </SpotlightCard>
 
-        {/* Unlocked Free Gifts Preview */}
-        <div className="rounded-3xl border border-pine/30 bg-pine/10 p-5 space-y-3">
-          <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-pine-text">
-            {dict.gifts.title}
-          </p>
-          <ul className="space-y-2.5 text-sm">
-            {settings.freeGameEnabled && (
-              <li className="flex items-center gap-3 font-bold text-ink">
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-pine text-xs text-white shadow-sm">
-                  ✓
-                </span>
-                <span>{dict.bundles.freeGame}</span>
-              </li>
+          {/* Unlocked Free Gifts Preview — hidden completely when disabled in settings */}
+          {showGiftsCard && (
+            <div className="rounded-3xl border border-pine/30 bg-pine/10 p-5 space-y-3">
+              <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-pine-text">
+                {dict.gifts.title}
+              </p>
+              <ul className="space-y-2.5 text-sm">
+                {showFreeGame && (
+                  <li className="flex items-center gap-3 font-bold text-ink">
+                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-pine text-xs text-white shadow-sm">
+                      ✓
+                    </span>
+                    <span>{dict.bundles.freeGame}</span>
+                  </li>
+                )}
+                {showTrunkOrganizer && (
+                  <li className="flex items-center gap-3 font-bold text-ink">
+                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-ochre text-xs font-extrabold text-[#0b130f] shadow-sm">
+                      ✓
+                    </span>
+                    <span>{dict.bundles.freeOrganizer}</span>
+                  </li>
+                )}
+              </ul>
+            </div>
+          )}
+        </div>
+
+        {/* Right: Slot-by-Slot Mix-and-Match Builder */}
+        <div className="min-w-0 lg:col-span-7 space-y-5 sm:space-y-6">
+          <div className="space-y-2.5">
+            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-ink">
+              <span dir="ltr" className="inline-block">
+                {bundle.name}
+              </span>
+            </h1>
+            <p className="text-base text-ink-muted">{tagline}</p>
+            {description && (
+              <p className="text-sm text-ink-muted/90 leading-relaxed">{description}</p>
             )}
-            {bundle.unlocksTrunkOrganizer && settings.trunkOrganizerEnabled && (
-              <li className="flex items-center gap-3 font-bold text-ink">
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-ochre text-xs font-extrabold text-[#0b130f] shadow-sm">
-                  ✓
+
+            <div className="flex flex-wrap items-baseline gap-3 pt-1">
+              <span className="text-3xl font-extrabold text-ink">
+                {formatMoney(bundle.price, locale)}
+              </span>
+              {separateTotal > bundle.price && (
+                <>
+                  <span className="text-sm text-ink-muted line-through">
+                    {dict.bundles.separateTotal}: {formatMoney(separateTotal, locale)}
+                  </span>
+                  <span className="rounded-full border border-ochre/35 bg-ochre/15 px-3 py-1 text-xs font-extrabold text-ochre-dark">
+                    {fmt(dict.bundles.youSave, { amount: formatMoney(savings, locale) })}
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Live Slot Completion Progress + 1-Click Presets */}
+          <div className="rounded-2xl border border-line bg-surface p-3.5 sm:p-4 space-y-3">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span className="text-ink-muted">
+                  {locale === "ar" ? "تجهيز الباندل" : "Bundle progress"}
                 </span>
-                <span>{dict.bundles.freeOrganizer}</span>
-              </li>
+                <span className="text-pine-text">
+                  {completedCount} / {bundle.slots.length}
+                </span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-canvas-deep">
+                <div
+                  className="progress-liquid h-full rounded-full bg-gradient-to-r from-pine via-pine-bright to-ochre transition-all duration-400"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+            </div>
+
+            {primaryMultiSlotProduct && (
+              <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                  {dict.bundles.quickPresets}:
+                </span>
+                <button
+                  type="button"
+                  onClick={applyMixPreset}
+                  className="min-h-[44px] rounded-full border border-pine/40 bg-pine/10 px-4 py-1.5 text-xs font-bold text-pine-text hover:bg-pine hover:text-white transition-colors active:scale-95"
+                >
+                  {dict.bundles.mixPreset}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyAllSameColor()}
+                  className="min-h-[44px] rounded-full border border-line bg-canvas px-4 py-1.5 text-xs font-bold text-ink hover:border-ochre transition-colors active:scale-95"
+                >
+                  {dict.bundles.sameColorPreset}
+                </button>
+                <div className="flex items-center gap-0.5">
+                  {primaryMultiSlotProduct.variants
+                    .filter((v) => v.active && v.stock > 0)
+                    .map((v) => (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => applyAllSameColor(v.id)}
+                        title={`${dict.bundles.sameColorPreset}: ${v.name}`}
+                        aria-label={`${dict.bundles.sameColorPreset}: ${v.name}`}
+                        className="inline-flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ochre"
+                      >
+                        <span
+                          className="h-7 w-7 rounded-full ring-1 ring-black/20 dark:ring-white/25 hover:scale-110 active:scale-95 transition-transform"
+                          style={{
+                            background:
+                              v.pattern === "leaf"
+                                ? `conic-gradient(from 40deg, ${v.colorHex} 0 25%, ${v.accentHex || "#2F5A3B"} 25% 55%, #F59E0B 55% 78%, #9E4B32 78% 100%)`
+                                : v.colorHex,
+                          }}
+                        />
+                      </button>
+                    ))}
+                </div>
+              </div>
             )}
-          </ul>
+          </div>
+
+          {/* Slots */}
+          <div className="space-y-3.5 sm:space-y-4">
+            {bundle.slots.map((slot, index) => {
+              const slotLabel = locale === "ar" && slot.labelAr ? slot.labelAr : slot.labelEn;
+              const currentPick = picks[slot.key];
+              const allowedProducts = slot.productIds
+                .map((pid) => productById.get(pid))
+                .filter((p): p is ProductWithVariants => Boolean(p && p.active));
+
+              const chosenProduct =
+                allowedProducts.find((p) => p.id === currentPick?.productId) ?? allowedProducts[0];
+              const activeVariants = chosenProduct?.variants.filter((v) => v.active) ?? [];
+              const chosenVariant = activeVariants.find((v) => v.id === currentPick?.variantId);
+
+              return (
+                <div key={slot.key} className="surface-card rounded-2xl p-4 sm:p-5 space-y-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-xs font-extrabold transition-colors ${
+                          currentPick
+                            ? "bg-pine text-white shadow-sm shadow-pine/25"
+                            : "bg-canvas-deep text-ink-muted"
+                        }`}
+                      >
+                        {currentPick ? "✓" : index + 1}
+                      </span>
+                      <span className="text-sm font-bold text-ink">{slotLabel}</span>
+                    </div>
+                    {chosenProduct && (
+                      <span
+                        className="rounded-full border border-line bg-canvas px-2.5 py-0.5 text-[11px] font-semibold text-ink-muted truncate max-w-[55%]"
+                        dir="ltr"
+                      >
+                        {chosenProduct.name}
+                        {chosenVariant ? ` · ${chosenVariant.name}` : ""}
+                      </span>
+                    )}
+                  </div>
+
+                  {allowedProducts.length === 0 && (
+                    <p className="rounded-xl bg-amber-500/15 border border-amber-500/35 px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200">
+                      {dict.common.soldOut}
+                    </p>
+                  )}
+
+                  {allowedProducts.length > 1 && (
+                    <div className="flex flex-wrap gap-2">
+                      {allowedProducts.map((prod) => {
+                        const active = chosenProduct?.id === prod.id;
+                        const firstVar = prod.variants.find((v) => v.active && v.stock > 0);
+                        const prodUnavailable = !firstVar;
+                        return (
+                          <button
+                            key={prod.id}
+                            type="button"
+                            disabled={prodUnavailable}
+                            onClick={() => {
+                              if (!firstVar) return;
+                              setPicks((prev) => ({
+                                ...prev,
+                                [slot.key]: { productId: prod.id, variantId: firstVar.id },
+                              }));
+                            }}
+                            className={`min-h-[44px] rounded-full px-4 py-1.5 text-xs font-bold transition-all active:scale-95 ${
+                              active
+                                ? "bg-pine text-white shadow-sm shadow-pine/25"
+                                : prodUnavailable
+                                  ? "border border-line bg-canvas/40 text-ink-muted opacity-45 cursor-not-allowed"
+                                  : "border border-line bg-canvas text-ink hover:border-pine/50"
+                            }`}
+                            dir="ltr"
+                          >
+                            {prod.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {chosenProduct && (
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {activeVariants.map((variant) => {
+                        const isThisSlot = currentPick?.variantId === variant.id;
+                        const usedElsewhere =
+                          (selectedCounts.get(variant.id) ?? 0) - (isThisSlot ? 1 : 0);
+                        const disabled = variant.stock - usedElsewhere * bundleQty < bundleQty;
+
+                        return (
+                          <button
+                            key={variant.id}
+                            type="button"
+                            disabled={disabled}
+                            onClick={() =>
+                              setPicks((prev) => ({
+                                ...prev,
+                                [slot.key]: { productId: chosenProduct.id, variantId: variant.id },
+                              }))
+                            }
+                            className={`inline-flex min-h-[44px] items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-bold transition-all duration-200 hover:-translate-y-0.5 active:scale-95 ${
+                              isThisSlot
+                                ? "border-ochre bg-ochre/15 text-ink ring-1 ring-ochre shadow-xs"
+                                : disabled
+                                  ? "border-line opacity-40 cursor-not-allowed text-ink-muted hover:translate-y-0"
+                                  : "border-line bg-canvas/70 text-ink hover:border-pine/50"
+                            }`}
+                          >
+                            <span
+                              className="h-5 w-5 rounded-full ring-1 ring-black/20 dark:ring-white/25 shrink-0"
+                              style={{
+                                background:
+                                  variant.pattern === "leaf"
+                                    ? `conic-gradient(from 40deg, ${variant.colorHex} 0 25%, ${variant.accentHex || "#2F5A3B"} 25% 55%, #F59E0B 55% 78%, #9E4B32 78% 100%)`
+                                    : variant.colorHex,
+                              }}
+                            />
+                            <span dir="ltr">{variant.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Quantity + Add Bundle CTA */}
+          <div className="space-y-3 pt-2">
+            {!allSlotsComplete && (
+              <p className="rounded-xl border border-ochre/40 bg-ochre/12 px-3.5 py-2.5 text-xs font-bold text-ochre-dark">
+                {dict.bundles.incomplete}
+              </p>
+            )}
+            {stockExceeded && (
+              <p className="rounded-xl border border-red-500/35 bg-red-500/10 px-3.5 py-2.5 text-xs font-bold text-red-600 dark:text-red-300">
+                {dict.bundles.stockExceeded}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="inline-flex items-center rounded-full border border-line bg-surface p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setBundleQty((q) => Math.max(1, q - 1))}
+                  className="h-11 w-11 rounded-full flex items-center justify-center text-lg font-bold text-ink hover:bg-canvas hover:text-pine-text transition-colors"
+                  aria-label="-"
+                >
+                  −
+                </button>
+                <span className="min-w-9 text-center text-sm font-extrabold text-ink">{bundleQty}</span>
+                <button
+                  type="button"
+                  disabled={bundleQty >= Math.max(1, maxBundlesPossible)}
+                  onClick={() => setBundleQty((q) => Math.min(Math.max(1, maxBundlesPossible), q + 1))}
+                  className="h-11 w-11 rounded-full flex items-center justify-center text-lg font-bold text-ink hover:bg-canvas hover:text-pine-text transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
+                  aria-label="+"
+                >
+                  +
+                </button>
+              </div>
+
+              <button
+                type="button"
+                disabled={!allSlotsComplete || stockExceeded}
+                onClick={handleAdd}
+                className={`glare-btn flex-1 min-w-[200px] min-h-[48px] rounded-full px-6 py-4 text-sm font-extrabold ${
+                  !allSlotsComplete || stockExceeded
+                    ? "bg-canvas-deep text-ink-muted cursor-not-allowed"
+                    : added
+                      ? "bg-pine text-white shadow-lg shadow-pine/30"
+                      : "bg-ochre text-[#0b130f] hover:bg-ochre-hover shadow-xl shadow-ochre/25"
+                }`}
+              >
+                {added
+                  ? `${dict.common.added} ✓`
+                  : `${dict.bundles.addBundle} · ${formatMoney(bundle.price * bundleQty, locale)}`}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Right: Slot-by-Slot Mix-and-Match Builder */}
-      <div className="lg:col-span-7 space-y-6">
-        <div className="space-y-2.5">
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-ink" dir="ltr">
-            {bundle.name}
-          </h1>
-          <p className="text-base text-ink-muted">{tagline}</p>
-          {description && (
-            <p className="text-sm text-ink-muted/90 leading-relaxed">{description}</p>
-          )}
-
-          <div className="flex flex-wrap items-baseline gap-3 pt-2">
-            <span className="text-3xl font-extrabold text-ink">
-              {formatMoney(bundle.price, locale)}
-            </span>
-            {separateTotal > bundle.price && (
-              <>
-                <span className="text-sm text-ink-muted line-through">
-                  {dict.bundles.separateTotal}: {formatMoney(separateTotal, locale)}
-                </span>
-                <span className="rounded-full border border-ochre/35 bg-ochre/15 px-3 py-1 text-xs font-extrabold text-ochre-dark">
-                  {fmt(dict.bundles.youSave, { amount: formatMoney(savings, locale) })}
-                </span>
-              </>
-            )}
+      {/* Mobile Sticky Bottom Bundle CTA */}
+      <div className="md:hidden fixed inset-x-0 bottom-0 z-30 border-t border-line-strong/80 bg-surface/[0.97] backdrop-blur-xl px-4 pt-2.5 safe-pb shadow-[0_-8px_30px_-10px_rgba(0,0,0,0.45)]">
+        <div className="mx-auto flex max-w-lg items-center gap-3">
+          <div className="shrink-0">
+            <p className="text-base font-extrabold text-ink leading-tight">
+              {formatMoney(bundle.price * bundleQty, locale)}
+            </p>
+            <p className="text-[11px] font-bold text-pine-text">
+              {completedCount}/{bundle.slots.length} · ×{bundleQty}
+            </p>
           </div>
-        </div>
-
-        {/* Live Slot Completion Progress */}
-        <div className="rounded-2xl border border-line bg-surface p-3.5 space-y-2">
-          <div className="flex items-center justify-between text-xs font-bold">
-            <span className="text-ink-muted">
-              {locale === "ar" ? "تجهيز الباندل" : "Bundle progress"}
-            </span>
-            <span className="text-pine-text">
-              {completedCount} / {bundle.slots.length}
-            </span>
-          </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-canvas-deep">
-            <div
-              className="progress-liquid h-full rounded-full bg-gradient-to-r from-pine via-pine-bright to-ochre transition-all duration-400"
-              style={{ width: `${progressPct}%` }}
-            />
-          </div>
-        </div>
-
-        {/* Slots */}
-        <div className="space-y-4">
-          {bundle.slots.map((slot, index) => {
-            const slotLabel = locale === "ar" && slot.labelAr ? slot.labelAr : slot.labelEn;
-            const currentPick = picks[slot.key];
-            const allowedProducts = slot.productIds
-              .map((pid) => productById.get(pid))
-              .filter((p): p is ProductWithVariants => Boolean(p && p.active));
-
-            const chosenProduct =
-              allowedProducts.find((p) => p.id === currentPick?.productId) ?? allowedProducts[0];
-            const activeVariants = chosenProduct?.variants.filter((v) => v.active) ?? [];
-            const chosenVariant = activeVariants.find((v) => v.id === currentPick?.variantId);
-
-            return (
-              <div
-                key={slot.key}
-                className="surface-card rounded-2xl p-4 sm:p-5 space-y-3.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-xs font-extrabold transition-colors ${
-                        currentPick
-                          ? "bg-pine text-white shadow-sm shadow-pine/25"
-                          : "bg-canvas-deep text-ink-muted"
-                      }`}
-                    >
-                      {currentPick ? "✓" : index + 1}
-                    </span>
-                    <span className="text-sm font-bold text-ink">{slotLabel}</span>
-                  </div>
-                  {chosenProduct && (
-                    <span className="rounded-full border border-line bg-canvas px-2.5 py-0.5 text-[11px] font-semibold text-ink-muted" dir="ltr">
-                      {chosenProduct.name}
-                      {chosenVariant ? ` · ${chosenVariant.name}` : ""}
-                    </span>
-                  )}
-                </div>
-
-                {allowedProducts.length === 0 && (
-                  <p className="rounded-xl bg-amber-500/15 border border-amber-500/35 px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200">
-                    {dict.common.soldOut}
-                  </p>
-                )}
-
-                {allowedProducts.length > 1 && (
-                  <div className="flex flex-wrap gap-2">
-                    {allowedProducts.map((prod) => {
-                      const active = chosenProduct?.id === prod.id;
-                      const firstVar = prod.variants.find((v) => v.active && v.stock > 0);
-                      const prodUnavailable = !firstVar;
-                      return (
-                        <button
-                          key={prod.id}
-                          type="button"
-                          disabled={prodUnavailable}
-                          onClick={() => {
-                            if (!firstVar) return;
-                            setPicks((prev) => ({
-                              ...prev,
-                              [slot.key]: { productId: prod.id, variantId: firstVar.id },
-                            }));
-                          }}
-                          className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition-all active:scale-95 ${
-                            active
-                              ? "bg-pine text-white shadow-sm shadow-pine/25"
-                              : prodUnavailable
-                                ? "border border-line bg-canvas/40 text-ink-muted opacity-45 cursor-not-allowed"
-                                : "border border-line bg-canvas text-ink hover:border-pine/50"
-                          }`}
-                          dir="ltr"
-                        >
-                          {prod.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {chosenProduct && (
-                  <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
-                    {activeVariants.map((variant) => {
-                      const isThisSlot = currentPick?.variantId === variant.id;
-                      const usedElsewhere =
-                        (selectedCounts.get(variant.id) ?? 0) - (isThisSlot ? 1 : 0);
-                      const disabled = variant.stock - usedElsewhere <= 0;
-
-                      return (
-                        <button
-                          key={variant.id}
-                          type="button"
-                          disabled={disabled}
-                          onClick={() =>
-                            setPicks((prev) => ({
-                              ...prev,
-                              [slot.key]: { productId: chosenProduct.id, variantId: variant.id },
-                            }))
-                          }
-                          className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-bold transition-all duration-200 hover:-translate-y-0.5 active:scale-95 ${
-                            isThisSlot
-                              ? "border-ochre bg-ochre/15 text-ink ring-1 ring-ochre shadow-xs"
-                              : disabled
-                                ? "border-line opacity-40 cursor-not-allowed text-ink-muted hover:translate-y-0"
-                                : "border-line bg-canvas/70 text-ink hover:border-pine/50"
-                          }`}
-                        >
-                          <span
-                            className="h-5 w-5 rounded-full ring-1 ring-black/20 dark:ring-white/25 shrink-0"
-                            style={{
-                              background:
-                                variant.pattern === "leaf"
-                                  ? `conic-gradient(from 40deg, ${variant.colorHex} 0 25%, ${variant.accentHex || "#2F5A3B"} 25% 55%, #F59E0B 55% 78%, #9E4B32 78% 100%)`
-                                  : variant.colorHex,
-                            }}
-                          />
-                          <span dir="ltr">{variant.name}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Add Bundle Button */}
-        <div className="space-y-2 pt-2">
-          {!allSlotsComplete && (
-            <p className="text-xs font-bold text-ochre-dark">{dict.bundles.incomplete}</p>
-          )}
           <button
             type="button"
             disabled={!allSlotsComplete || stockExceeded}
             onClick={handleAdd}
-            className={`glare-btn w-full rounded-full px-6 py-4 text-sm font-extrabold ${
+            className={`glare-btn flex-1 min-h-[46px] rounded-full px-5 py-2.5 text-sm font-extrabold ${
               !allSlotsComplete || stockExceeded
                 ? "bg-canvas-deep text-ink-muted cursor-not-allowed"
                 : added
-                  ? "bg-pine text-white shadow-lg shadow-pine/30"
-                  : "bg-ochre text-[#0b130f] hover:bg-ochre-hover shadow-xl shadow-ochre/25"
+                  ? "bg-pine text-white shadow-md shadow-pine/30"
+                  : "bg-ochre text-[#0b130f] shadow-lg shadow-ochre/25"
             }`}
           >
-            {added
-              ? `${dict.common.added} ✓`
-              : `${dict.bundles.addBundle} · ${formatMoney(bundle.price, locale)}`}
+            {added ? `${dict.common.added} ✓` : dict.bundles.addBundle}
           </button>
         </div>
       </div>
-    </div>
+    </>
   );
 }

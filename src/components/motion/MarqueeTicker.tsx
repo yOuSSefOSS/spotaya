@@ -4,28 +4,38 @@ export function MarqueeTicker({
   locale,
   autoDiscountPercent,
   autoDiscountThreshold,
+  freeGameEnabled = true,
+  trunkOrganizerEnabled = true,
+  shippingCoverageText,
 }: {
   locale: Locale;
   autoDiscountPercent: number;
   autoDiscountThreshold: string;
+  freeGameEnabled?: boolean;
+  trunkOrganizerEnabled?: boolean;
+  shippingCoverageText?: string;
 }) {
-  const items =
+  const items: string[] =
     locale === "ar"
       ? [
           "اركن · افتح الشنطة · افرد · اقعد",
-          `خصم ${autoDiscountPercent}% تلقائي فوق ${autoDiscountThreshold}`,
-          "كل باندل معاه لعبة جماعية هدية",
-          "باندل Squad Trunk Kit معاه منظم شنطة هدية",
+          ...(autoDiscountPercent > 0
+            ? [`خصم ${autoDiscountPercent}% تلقائي فوق ${autoDiscountThreshold}`]
+            : []),
+          ...(freeGameEnabled ? ["كل باندل معاه لعبة جماعية هدية"] : []),
+          ...(trunkOrganizerEnabled ? ["باندل Squad Trunk Kit معاه منظم شنطة هدية"] : []),
           "الدفع عند الاستلام أو InstaPay",
-          "توصيل لمحافظات شمال مصر",
+          shippingCoverageText || "توصيل لمحافظات شمال مصر",
         ]
       : [
           "PARK · POP THE TRUNK · UNFOLD · HANG OUT",
-          `AUTO ${autoDiscountPercent}% OFF OVER ${autoDiscountThreshold}`,
-          "EVERY BUNDLE UNLOCKS A FREE PARTY GAME",
-          "SQUAD TRUNK KIT UNLOCKS FREE TRUNK ORGANIZER",
+          ...(autoDiscountPercent > 0
+            ? [`AUTO ${autoDiscountPercent}% OFF OVER ${autoDiscountThreshold}`]
+            : []),
+          ...(freeGameEnabled ? ["EVERY BUNDLE UNLOCKS A FREE PARTY GAME"] : []),
+          ...(trunkOrganizerEnabled ? ["SQUAD TRUNK KIT UNLOCKS FREE TRUNK ORGANIZER"] : []),
           "CASH ON DELIVERY & INSTAPAY",
-          "DELIVERING ACROSS NORTH EGYPT",
+          shippingCoverageText || "DELIVERING ACROSS NORTH EGYPT",
         ];
 
   const renderSequence = (keyPrefix: string) =>
@@ -40,10 +50,9 @@ export function MarqueeTicker({
     ));
 
   return (
-    <div className="marquee-wrapper relative overflow-hidden border-y border-line bg-surface/75 backdrop-blur-md py-3.5 select-none">
-      {/* Edge fades */}
-      <div className="pointer-events-none absolute inset-y-0 start-0 z-10 w-16 bg-gradient-to-r rtl:bg-gradient-to-l from-canvas to-transparent" />
-      <div className="pointer-events-none absolute inset-y-0 end-0 z-10 w-16 bg-gradient-to-l rtl:bg-gradient-to-r from-canvas to-transparent" />
+    <div className="marquee-wrapper relative overflow-hidden border-y border-line bg-surface/75 backdrop-blur-md py-3 select-none">
+      <div className="pointer-events-none absolute inset-y-0 start-0 z-10 w-12 sm:w-16 bg-gradient-to-r rtl:bg-gradient-to-l from-canvas to-transparent" />
+      <div className="pointer-events-none absolute inset-y-0 end-0 z-10 w-12 sm:w-16 bg-gradient-to-l rtl:bg-gradient-to-r from-canvas to-transparent" />
 
       <div className="marquee-track">
         <div className="flex items-center">{renderSequence("a")}</div>

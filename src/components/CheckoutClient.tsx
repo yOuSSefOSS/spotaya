@@ -2,12 +2,54 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Governorate, PaymentMethod, StoreSettings } from "@/db/schema";
 import type { Locale } from "@/i18n/config";
 import { fmt, getDictionary } from "@/i18n";
-import { formatMoney, normalizeEgyptianMobile } from "@/lib/format";
+import { readStoredUtm, trackAnalyticsEvent } from "@/lib/analytics";
+import { formatMoney, formatZoneLabel, normalizeEgyptianMobile } from "@/lib/format";
 import { useCart } from "./CartProvider";
+
+const CHECKOUT_DRAFT_KEY = "spotaya_checkout_draft_v1";
+
+type CheckoutDraft = {
+  customerName: string;
+  phone: string;
+  altPhone: string;
+  email: string;
+  govCode: string;
+  city: string;
+  address: string;
+  notes: string;
+  paymentMethod: PaymentMethod;
+};
+
+function readDraft(): Partial<CheckoutDraft> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.sessionStorage.getItem(CHECKOUT_DRAFT_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Partial<CheckoutDraft>;
+  } catch {
+    return {};
+  }
+}
+
+function clearDraft() {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(CHECKOUT_DRAFT_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function makeIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `ord-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+}
 
 export function CheckoutClient({
   locale,
@@ -48,12 +90,91 @@ export function CheckoutClient({
   const [notes, setNotes] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cod");
   const [promoInput, setPromoInput] = useState("");
-  const displayedPromo = promoCode ?? promoInput;
+  const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(false);
 
+  const displayedPromo = promoCode ?? promoInput;
   const [submitting, setSubmitting] = useState(false);
   const [orderPlaced, setOrderPlaced] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  // Stable idempotency key per checkout cart snapshot so double-taps never double-order
+  const cartSig = useMemo(
+    () => JSON.stringify({ items, promoCode, freeGameProductId, govCode, paymentMethod }),
+    [items, promoCode, freeGameProductId, govCode, paymentMethod],
+  );
+  const idempotencyRef = useRef<{ sig: string; key: string }>({ sig: "", key: "" });
+  const getIdempotencyKey = () => {
+    if (idempotencyRef.current.sig !== cartSig || !idempotencyRef.current.key) {
+      idempotencyRef.current = { sig: cartSig, key: makeIdempotencyKey() };
+    }
+    return idempotencyRef.current.key;
+  };
+
+  // Restore saved draft from sessionStorage on mount (preserves inputs across EN <-> AR switch!)
+  useEffect(() => {
+    const draft = readDraft();
+    const raf = window.requestAnimationFrame(() => {
+      if (draft.customerName) setCustomerName(draft.customerName);
+      if (draft.phone) setPhone(draft.phone);
+      if (draft.altPhone) setAltPhone(draft.altPhone);
+      if (draft.email) setEmail(draft.email);
+      if (draft.govCode && governorates.some((g) => g.code === draft.govCode)) {
+        setGovCode(draft.govCode);
+      }
+      if (draft.city) setCity(draft.city);
+      if (draft.address) setAddress(draft.address);
+      if (draft.notes) setNotes(draft.notes);
+      if (draft.paymentMethod === "cod" || draft.paymentMethod === "instapay") {
+        setPaymentMethod(draft.paymentMethod);
+      }
+      setDraftRestored(true);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [governorates]);
+
+  // Persist checkout form inputs into sessionStorage
+  useEffect(() => {
+    if (!draftRestored || orderPlaced) return;
+    try {
+      const payload: CheckoutDraft = {
+        customerName,
+        phone,
+        altPhone,
+        email,
+        govCode,
+        city,
+        address,
+        notes,
+        paymentMethod,
+      };
+      window.sessionStorage.setItem(CHECKOUT_DRAFT_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore storage errors
+    }
+  }, [draftRestored, orderPlaced, customerName, phone, altPhone, email, govCode, city, address, notes, paymentMethod]);
+
+  // Track InitiateCheckout once when priced cart loads
+  const checkoutTrackedRef = useRef(false);
+  useEffect(() => {
+    if (priced && priced.subtotal > 0 && !checkoutTrackedRef.current) {
+      checkoutTrackedRef.current = true;
+      trackAnalyticsEvent("InitiateCheckout", {
+        value: priced.total,
+        numItems: priced.itemCount,
+      });
+    }
+  }, [priced]);
+
+  // Coordinate sticky mobile/tablet Place Order bar (lg:hidden) with WhatsAppFloat
+  useEffect(() => {
+    if (items.length === 0 || orderPlaced) return;
+    document.body.dataset.stickyCta = "lg";
+    return () => {
+      delete document.body.dataset.stickyCta;
+    };
+  }, [items.length, orderPlaced]);
 
   useEffect(() => {
     if (govCode) {
@@ -97,7 +218,7 @@ export function CheckoutClient({
         <p className="text-base font-bold text-ink">{dict.checkout.emptyCart}</p>
         <Link
           href={`/${locale}/shop`}
-          className="glare-btn inline-flex rounded-full bg-ochre px-7 py-3 text-sm font-extrabold text-[#0b130f] hover:bg-ochre-hover"
+          className="glare-btn inline-flex min-h-[46px] items-center rounded-full bg-ochre px-7 py-3 text-sm font-extrabold text-[#0b130f] hover:bg-ochre-hover"
         >
           {dict.cart.emptyCta}
         </Link>
@@ -122,7 +243,24 @@ export function CheckoutClient({
     if (city.trim().length < 2) errs.city = dict.checkout.errors.required;
     if (address.trim().length < 5) errs.address = dict.checkout.errors.required;
     setFieldErrors(errs);
-    return Object.keys(errs).length === 0;
+
+    const firstKey = Object.keys(errs)[0];
+    if (firstKey) {
+      const idMap: Record<string, string> = {
+        customerName: "customerName",
+        phone: "phone",
+        altPhone: "altPhone",
+        email: "email",
+        governorateCode: "governorate",
+        city: "city",
+        address: "address",
+      };
+      const el = document.getElementById(idMap[firstKey] ?? firstKey);
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      el?.focus({ preventScroll: true });
+      return false;
+    }
+    return true;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -136,9 +274,13 @@ export function CheckoutClient({
 
     setSubmitting(true);
     try {
+      const utm = readStoredUtm();
       const res = await fetch("/api/orders", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": getIdempotencyKey(),
+        },
         body: JSON.stringify({
           items,
           promoCode: priced?.promo.status === "applied" ? priced.promo.code : null,
@@ -153,10 +295,11 @@ export function CheckoutClient({
           notes: notes.trim() || null,
           paymentMethod,
           locale,
+          ...utm,
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (data.error === "stock_conflict" || data.error === "cart_issues") {
           setFormError(dict.checkout.errors.stock);
@@ -168,12 +311,16 @@ export function CheckoutClient({
           setFormError(dict.checkout.errors.governorate);
         } else if (data.error === "invalid_phone") {
           setFieldErrors((prev) => ({ ...prev, phone: dict.checkout.errors.phone }));
+        } else if (data.error === "idempotency_conflict") {
+          idempotencyRef.current = { sig: "", key: "" };
+          setFormError(dict.checkout.errors.generic);
         } else {
           setFormError(dict.checkout.errors.generic);
         }
         return;
       }
 
+      clearDraft();
       setOrderPlaced(true);
       clearCart();
       router.push(
@@ -186,17 +333,246 @@ export function CheckoutClient({
     }
   };
 
+  // text-base (16px) on mobile prevents iOS Safari / Instagram WebView auto-zoom on focus
   const inputClass = (hasErr?: string) =>
-    `w-full rounded-2xl border px-4 py-3 text-sm bg-canvas text-ink placeholder:text-ink-muted/65 focus:bg-surface focus:outline-none focus:ring-2 transition-all ${
+    `w-full min-h-[46px] rounded-2xl border px-4 py-3 text-base sm:text-sm bg-canvas text-ink placeholder:text-ink-muted/65 focus:bg-surface focus:outline-none focus:ring-2 transition-all ${
       hasErr
         ? "border-red-500 focus:border-red-500 focus:ring-red-500/20"
         : "border-line focus:border-pine focus:ring-pine/20"
     }`;
 
+  const renderSummaryDetails = () => (
+    <div className="space-y-4">
+      <ul className="divide-y divide-line text-sm">
+        {(priced?.lines ?? []).map((line) => (
+          <li key={line.key} className="py-3 first:pt-0 space-y-1">
+            <div className="flex justify-between gap-2">
+              <span className="font-bold text-ink" dir="ltr">
+                {line.quantity}× {line.name}
+                {line.variantName ? ` (${line.variantName})` : ""}
+              </span>
+              <span className="font-extrabold text-ink shrink-0">
+                {formatMoney(line.lineTotal, locale)}
+              </span>
+            </div>
+            {line.components && line.components.length > 0 && (
+              <p className="text-xs text-ink-muted">
+                {line.components
+                  .map(
+                    (c) =>
+                      `${locale === "ar" && c.slotLabelAr ? c.slotLabelAr : c.slotLabel}: ${c.variantName}`,
+                  )
+                  .join(" · ")}
+              </p>
+            )}
+          </li>
+        ))}
+
+        {(priced?.gifts ?? []).map((gift) => (
+          <li key={gift.giftKind} className="py-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="rounded-full bg-ochre/20 px-2 py-0.5 text-[10px] font-extrabold text-ochre-dark shrink-0">
+                {dict.common.free}
+              </span>
+              <span className="font-bold text-pine-text truncate" dir="ltr">
+                {gift.name}
+              </span>
+            </div>
+            <span className="text-xs text-ink-muted line-through shrink-0">
+              {formatMoney(gift.worth, locale)}
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      {priced?.freeGameUnlocked && priced.availableFreeGames.length > 0 && (
+        <div className="rounded-2xl bg-pine/10 border border-pine/25 p-3.5 space-y-1.5">
+          <label htmlFor="checkoutFreeGame" className="block text-xs font-bold text-pine-text">
+            {dict.gifts.chooseGame}
+          </label>
+          <select
+            id="checkoutFreeGame"
+            value={freeGameProductId ?? ""}
+            onChange={(e) => selectFreeGame(e.target.value ? Number(e.target.value) : null)}
+            className="w-full min-h-[42px] rounded-xl border border-line bg-surface px-3 py-2 text-base sm:text-xs font-semibold text-ink"
+          >
+            <option value="">{dict.gifts.teamPick}</option>
+            {priced.availableFreeGames.map((g) => (
+              <option key={g.productId} value={g.productId}>
+                {g.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {/* Inline promo code box */}
+      <div className="space-y-1.5">
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={displayedPromo}
+            onChange={(e) => {
+              if (promoCode) removePromo();
+              setPromoInput(e.target.value.toUpperCase());
+            }}
+            placeholder={dict.cart.promoPlaceholder}
+            className="flex-1 min-h-[44px] rounded-xl border border-line bg-canvas px-3 py-2 text-base sm:text-xs font-bold uppercase tracking-wider text-ink placeholder:normal-case placeholder:tracking-normal placeholder:text-ink-muted focus:border-pine focus:bg-surface focus:outline-none"
+          />
+          {promoCode ? (
+            <button
+              type="button"
+              onClick={() => {
+                setPromoInput("");
+                removePromo();
+              }}
+              className="min-h-[44px] rounded-xl border border-line bg-canvas px-3.5 py-2 text-xs font-bold text-ink-muted hover:text-ink"
+            >
+              {dict.cart.removePromo}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => displayedPromo.trim() && applyPromo(displayedPromo)}
+              className="min-h-[44px] rounded-xl bg-ink px-4 py-2 text-xs font-bold text-ink-inv hover:bg-pine hover:text-white transition-colors"
+            >
+              {dict.cart.apply}
+            </button>
+          )}
+        </div>
+        {priced && priced.promo.status !== "none" && (
+          <p
+            className={`text-xs font-semibold ${
+              priced.promo.status === "applied" ? "text-pine-text" : "text-ochre-dark"
+            }`}
+          >
+            {priced.promo.status === "applied" && priced.promo.code
+              ? fmt(dict.cart.promo.applied, { code: priced.promo.code })
+              : priced.promo.status === "not_better"
+                ? fmt(dict.cart.promo.not_better, { percent: priced.autoDiscountPercent })
+                : priced.promo.status === "min_subtotal"
+                  ? fmt(dict.cart.promo.min_subtotal, {
+                      amount: formatMoney(priced.promo.minSubtotal ?? 0, locale),
+                    })
+                  : dict.cart.promo[priced.promo.status]}
+          </p>
+        )}
+      </div>
+
+      {/* Totals */}
+      <div className="space-y-2 border-t border-line pt-4 text-sm">
+        <div className="flex justify-between text-ink-muted">
+          <span>{dict.cart.subtotal}</span>
+          <span className="font-bold text-ink">{formatMoney(priced?.subtotal ?? 0, locale)}</span>
+        </div>
+
+        {priced && priced.autoDiscount > 0 && (
+          <div className="flex justify-between text-pine-text">
+            <span>
+              {fmt(dict.cart.autoDiscount, {
+                percent: priced.autoDiscountPercent,
+                threshold: formatMoney(priced.autoDiscountThreshold, locale),
+              })}
+            </span>
+            <span className="font-bold">−{formatMoney(priced.autoDiscount, locale)}</span>
+          </div>
+        )}
+
+        {priced && priced.promoDiscount > 0 && priced.promo.code && (
+          <div className="flex justify-between text-pine-text">
+            <span>{fmt(dict.cart.promoDiscount, { code: priced.promo.code })}</span>
+            <span className="font-bold">−{formatMoney(priced.promoDiscount, locale)}</span>
+          </div>
+        )}
+
+        <div className="flex justify-between text-ink-muted">
+          <span>
+            {selectedGov
+              ? fmt(dict.checkout.shippingTo, {
+                  gov: locale === "ar" ? selectedGov.nameAr : selectedGov.nameEn,
+                })
+              : dict.cart.shipping}
+          </span>
+          <span className="font-bold text-ink">
+            {priced?.shippingFee !== null && priced?.shippingFee !== undefined
+              ? formatMoney(priced.shippingFee, locale)
+              : selectedGov
+                ? formatMoney(selectedGov.fee, locale)
+                : "—"}
+          </span>
+        </div>
+
+        <div className="flex justify-between border-t border-line pt-3 text-lg font-extrabold text-ink">
+          <span>{dict.cart.total}</span>
+          <span>
+            {loading && !priced ? dict.common.loading : formatMoney(priced?.total ?? 0, locale)}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+
+  const submitDisabled = submitting || loading || !priced || Boolean(priced.hasIssues);
+
   return (
-    <form onSubmit={handleSubmit} noValidate className="grid gap-8 lg:grid-cols-12 lg:items-start">
+    <form
+      id="spotaya-checkout-form"
+      onSubmit={handleSubmit}
+      noValidate
+      className="grid gap-6 lg:gap-8 lg:grid-cols-12 lg:items-start pb-24 lg:pb-0"
+    >
+      {/* Mobile Top Collapsible Order Summary Accordion */}
+      <div className="lg:hidden surface-card rounded-3xl overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setMobileSummaryOpen((v) => !v)}
+          aria-expanded={mobileSummaryOpen}
+          className="flex w-full min-h-[56px] items-center justify-between gap-3 px-4 py-3.5 text-start"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-sm font-extrabold text-pine-text">
+              {mobileSummaryOpen ? dict.checkout.hideSummary : dict.checkout.showSummary}
+            </span>
+            {priced && (
+              <span className="rounded-full bg-canvas-deep px-2.5 py-0.5 text-[11px] font-bold text-ink-muted shrink-0">
+                {locale === "ar"
+                  ? priced.itemCount === 1
+                    ? "منتج واحد"
+                    : priced.itemCount === 2
+                      ? "منتجين"
+                      : priced.itemCount <= 10
+                        ? `${priced.itemCount} منتجات`
+                        : `${priced.itemCount} منتج`
+                  : priced.itemCount === 1
+                    ? "1 item"
+                    : `${priced.itemCount} items`}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-base font-extrabold text-ink">
+              {loading && !priced ? dict.common.loading : formatMoney(priced?.total ?? 0, locale)}
+            </span>
+            <span
+              aria-hidden="true"
+              className={`text-xs text-ink-muted transition-transform duration-200 ${
+                mobileSummaryOpen ? "rotate-180" : ""
+              }`}
+            >
+              ▼
+            </span>
+          </div>
+        </button>
+
+        {mobileSummaryOpen && (
+          <div className="border-t border-line px-4 py-4">
+            {renderSummaryDetails()}
+          </div>
+        )}
+      </div>
+
       {/* Left: Customer, Delivery, Payment */}
-      <div className="lg:col-span-7 space-y-6">
+      <div className="min-w-0 lg:col-span-7 space-y-5 sm:space-y-6">
         {formError && (
           <div className="rounded-2xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-sm font-semibold text-red-600 dark:text-red-300">
             {formError}
@@ -222,7 +598,7 @@ export function CheckoutClient({
             <button
               type="button"
               onClick={openDrawer}
-              className="rounded-full bg-ochre px-4 py-1.5 text-xs font-extrabold text-[#0b130f] shrink-0"
+              className="rounded-full bg-ochre px-4 py-2 text-xs font-extrabold text-[#0b130f] shrink-0"
             >
               {dict.cart.title}
             </button>
@@ -230,7 +606,7 @@ export function CheckoutClient({
         )}
 
         {/* 01 Contact */}
-        <section className="surface-card rounded-3xl p-5 sm:p-6 space-y-4">
+        <section className="surface-card rounded-3xl p-4 sm:p-6 space-y-4">
           <div className="flex items-center gap-3">
             <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-pine text-xs font-extrabold text-white">
               01
@@ -246,6 +622,7 @@ export function CheckoutClient({
               id="customerName"
               type="text"
               autoComplete="name"
+              enterKeyHint="next"
               value={customerName}
               onChange={(e) => setCustomerName(e.target.value)}
               className={inputClass(fieldErrors.customerName)}
@@ -263,6 +640,8 @@ export function CheckoutClient({
               <input
                 id="phone"
                 type="tel"
+                inputMode="tel"
+                enterKeyHint="next"
                 dir="ltr"
                 autoComplete="tel"
                 placeholder={dict.checkout.phoneHint}
@@ -283,6 +662,8 @@ export function CheckoutClient({
               <input
                 id="altPhone"
                 type="tel"
+                inputMode="tel"
+                enterKeyHint="next"
                 dir="ltr"
                 value={altPhone}
                 onChange={(e) => setAltPhone(e.target.value)}
@@ -302,6 +683,8 @@ export function CheckoutClient({
             <input
               id="email"
               type="email"
+              inputMode="email"
+              enterKeyHint="next"
               dir="ltr"
               autoComplete="email"
               value={email}
@@ -315,7 +698,7 @@ export function CheckoutClient({
         </section>
 
         {/* 02 Delivery */}
-        <section className="surface-card rounded-3xl p-5 sm:p-6 space-y-4">
+        <section className="surface-card rounded-3xl p-4 sm:p-6 space-y-4">
           <div className="flex items-center gap-3">
             <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-pine text-xs font-extrabold text-white">
               02
@@ -336,7 +719,7 @@ export function CheckoutClient({
               >
                 <option value="">{dict.checkout.selectGovernorate}</option>
                 {groupedGovs.map(([zone, govs]) => (
-                  <optgroup key={zone} label={zone}>
+                  <optgroup key={zone} label={formatZoneLabel(zone, locale)}>
                     {govs.map((g) => (
                       <option key={g.code} value={g.code}>
                         {locale === "ar" ? g.nameAr : g.nameEn} — {formatMoney(g.fee, locale)}
@@ -364,6 +747,8 @@ export function CheckoutClient({
               <input
                 id="city"
                 type="text"
+                autoComplete="address-level2"
+                enterKeyHint="next"
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
                 className={inputClass(fieldErrors.city)}
@@ -381,6 +766,7 @@ export function CheckoutClient({
             <textarea
               id="address"
               rows={2}
+              autoComplete="street-address"
               placeholder={dict.checkout.addressHint}
               value={address}
               onChange={(e) => setAddress(e.target.value)}
@@ -408,7 +794,7 @@ export function CheckoutClient({
         </section>
 
         {/* 03 Payment Method (COD + InstaPay only) */}
-        <section className="surface-card rounded-3xl p-5 sm:p-6 space-y-4">
+        <section className="surface-card rounded-3xl p-4 sm:p-6 space-y-4">
           <div className="flex items-center gap-3">
             <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-ochre text-xs font-extrabold text-[#0b130f]">
               03
@@ -432,7 +818,7 @@ export function CheckoutClient({
                   value="cod"
                   checked={paymentMethod === "cod"}
                   onChange={() => setPaymentMethod("cod")}
-                  className="mt-1 h-4 w-4 accent-pine"
+                  className="mt-1 h-5 w-5 accent-pine shrink-0"
                 />
                 <div className="flex-1 space-y-1">
                   <p className="text-sm font-extrabold text-ink">{dict.checkout.cod}</p>
@@ -461,7 +847,7 @@ export function CheckoutClient({
                   value="instapay"
                   checked={paymentMethod === "instapay"}
                   onChange={() => setPaymentMethod("instapay")}
-                  className="mt-1 h-4 w-4 accent-pine"
+                  className="mt-1 h-5 w-5 accent-pine shrink-0"
                 />
                 <div className="flex-1 space-y-1">
                   <p className="text-sm font-extrabold text-ink">{dict.checkout.instapay}</p>
@@ -473,8 +859,8 @@ export function CheckoutClient({
         </section>
       </div>
 
-      {/* Right: Sticky Order Summary */}
-      <aside className="lg:col-span-5 lg:sticky lg:top-28 surface-card rounded-3xl p-5 sm:p-6 space-y-5">
+      {/* Right: Desktop Sticky Order Summary */}
+      <aside className="hidden lg:block lg:col-span-5 lg:sticky lg:top-28 surface-card rounded-3xl p-6 space-y-5">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-extrabold text-ink">{dict.checkout.summary}</h2>
           <button
@@ -486,174 +872,12 @@ export function CheckoutClient({
           </button>
         </div>
 
-        <ul className="divide-y divide-line text-sm">
-          {(priced?.lines ?? []).map((line) => (
-            <li key={line.key} className="py-3 first:pt-0 space-y-1">
-              <div className="flex justify-between gap-2">
-                <span className="font-bold text-ink" dir="ltr">
-                  {line.quantity}× {line.name}
-                  {line.variantName ? ` (${line.variantName})` : ""}
-                </span>
-                <span className="font-extrabold text-ink shrink-0">
-                  {formatMoney(line.lineTotal, locale)}
-                </span>
-              </div>
-              {line.components && line.components.length > 0 && (
-                <p className="text-xs text-ink-muted" dir="ltr">
-                  {line.components.map((c) => `${c.slotLabel}: ${c.variantName}`).join(" · ")}
-                </p>
-              )}
-            </li>
-          ))}
-
-          {(priced?.gifts ?? []).map((gift) => (
-            <li key={gift.giftKind} className="py-3 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="rounded-full bg-ochre/20 px-2 py-0.5 text-[10px] font-extrabold text-ochre-dark shrink-0">
-                  {dict.common.free}
-                </span>
-                <span className="font-bold text-pine-text truncate" dir="ltr">
-                  {gift.name}
-                </span>
-              </div>
-              <span className="text-xs text-ink-muted line-through shrink-0">
-                {formatMoney(gift.worth, locale)}
-              </span>
-            </li>
-          ))}
-        </ul>
-
-        {priced?.freeGameUnlocked && priced.availableFreeGames.length > 0 && (
-          <div className="rounded-2xl bg-pine/10 border border-pine/25 p-3.5 space-y-1.5">
-            <label htmlFor="checkoutFreeGame" className="block text-xs font-bold text-pine-text">
-              {dict.gifts.chooseGame}
-            </label>
-            <select
-              id="checkoutFreeGame"
-              value={freeGameProductId ?? ""}
-              onChange={(e) => selectFreeGame(e.target.value ? Number(e.target.value) : null)}
-              className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-xs font-semibold text-ink"
-            >
-              <option value="">{dict.gifts.teamPick}</option>
-              {priced.availableFreeGames.map((g) => (
-                <option key={g.productId} value={g.productId}>
-                  {g.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        {/* Inline promo code box */}
-        <div className="space-y-1.5">
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={displayedPromo}
-              onChange={(e) => {
-                if (promoCode) removePromo();
-                setPromoInput(e.target.value.toUpperCase());
-              }}
-              placeholder={dict.cart.promoPlaceholder}
-              className="flex-1 rounded-xl border border-line bg-canvas px-3 py-2.5 text-xs font-bold uppercase tracking-wider text-ink placeholder:normal-case placeholder:tracking-normal placeholder:text-ink-muted focus:border-pine focus:bg-surface focus:outline-none"
-            />
-            {promoCode ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setPromoInput("");
-                  removePromo();
-                }}
-                className="rounded-xl border border-line bg-canvas px-3 py-2 text-xs font-bold text-ink-muted hover:text-ink"
-              >
-                {dict.cart.removePromo}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => displayedPromo.trim() && applyPromo(displayedPromo)}
-                className="rounded-xl bg-ink px-4 py-2 text-xs font-bold text-ink-inv hover:bg-pine hover:text-white transition-colors"
-              >
-                {dict.cart.apply}
-              </button>
-            )}
-          </div>
-          {priced && priced.promo.status !== "none" && (
-            <p
-              className={`text-xs font-semibold ${
-                priced.promo.status === "applied" ? "text-pine-text" : "text-ochre-dark"
-              }`}
-            >
-              {priced.promo.status === "applied" && priced.promo.code
-                ? fmt(dict.cart.promo.applied, { code: priced.promo.code })
-                : priced.promo.status === "not_better"
-                  ? fmt(dict.cart.promo.not_better, { percent: priced.autoDiscountPercent })
-                  : priced.promo.status === "min_subtotal"
-                    ? fmt(dict.cart.promo.min_subtotal, {
-                        amount: formatMoney(priced.promo.minSubtotal ?? 0, locale),
-                      })
-                    : dict.cart.promo[priced.promo.status]}
-            </p>
-          )}
-        </div>
-
-        {/* Totals */}
-        <div className="space-y-2 border-t border-line pt-4 text-sm">
-          <div className="flex justify-between text-ink-muted">
-            <span>{dict.cart.subtotal}</span>
-            <span className="font-bold text-ink">
-              {formatMoney(priced?.subtotal ?? 0, locale)}
-            </span>
-          </div>
-
-          {priced && priced.autoDiscount > 0 && (
-            <div className="flex justify-between text-pine-text">
-              <span>
-                {fmt(dict.cart.autoDiscount, {
-                  percent: priced.autoDiscountPercent,
-                  threshold: formatMoney(priced.autoDiscountThreshold, locale),
-                })}
-              </span>
-              <span className="font-bold">−{formatMoney(priced.autoDiscount, locale)}</span>
-            </div>
-          )}
-
-          {priced && priced.promoDiscount > 0 && priced.promo.code && (
-            <div className="flex justify-between text-pine-text">
-              <span>{fmt(dict.cart.promoDiscount, { code: priced.promo.code })}</span>
-              <span className="font-bold">−{formatMoney(priced.promoDiscount, locale)}</span>
-            </div>
-          )}
-
-          <div className="flex justify-between text-ink-muted">
-            <span>
-              {selectedGov
-                ? fmt(dict.checkout.shippingTo, {
-                    gov: locale === "ar" ? selectedGov.nameAr : selectedGov.nameEn,
-                  })
-                : dict.cart.shipping}
-            </span>
-            <span className="font-bold text-ink">
-              {priced?.shippingFee !== null && priced?.shippingFee !== undefined
-                ? formatMoney(priced.shippingFee, locale)
-                : selectedGov
-                  ? formatMoney(selectedGov.fee, locale)
-                  : "—"}
-            </span>
-          </div>
-
-          <div className="flex justify-between border-t border-line pt-3 text-lg font-extrabold text-ink">
-            <span>{dict.cart.total}</span>
-            <span>
-              {loading && !priced ? dict.common.loading : formatMoney(priced?.total ?? 0, locale)}
-            </span>
-          </div>
-        </div>
+        {renderSummaryDetails()}
 
         <button
           type="submit"
-          disabled={submitting || loading || !priced || Boolean(priced.hasIssues)}
-          className="glare-btn w-full rounded-full bg-ochre px-6 py-4 text-sm font-extrabold text-[#0b130f] shadow-xl shadow-ochre/25 hover:bg-ochre-hover disabled:opacity-60 disabled:cursor-not-allowed"
+          disabled={submitDisabled}
+          className="glare-btn w-full min-h-[50px] rounded-full bg-ochre px-6 py-4 text-sm font-extrabold text-[#0b130f] shadow-xl shadow-ochre/25 hover:bg-ochre-hover disabled:opacity-60 disabled:cursor-not-allowed"
         >
           {submitting
             ? dict.checkout.placing
@@ -669,6 +893,39 @@ export function CheckoutClient({
           </Link>
         </p>
       </aside>
+
+      {/* Mobile Return Policy Note */}
+      <p className="lg:hidden text-center text-xs text-ink-muted px-2">
+        {dict.checkout.agree}{" "}
+        <Link href={`/${locale}/returns`} className="underline hover:text-ink">
+          {dict.footer.returns}
+        </Link>
+      </p>
+
+      {/* Mobile Sticky Bottom Place Order Bar */}
+      <div className="lg:hidden fixed inset-x-0 bottom-0 z-30 border-t border-line-strong/80 bg-surface/[0.97] backdrop-blur-xl px-4 pt-2.5 safe-pb shadow-[0_-8px_30px_-10px_rgba(0,0,0,0.45)]">
+        <div className="mx-auto flex max-w-lg items-center gap-3">
+          <div className="shrink-0">
+            <p className="text-[10.5px] font-bold uppercase tracking-wider text-ink-muted">
+              {dict.cart.total}
+            </p>
+            <p className="text-base font-extrabold text-ink leading-tight">
+              {loading && !priced ? dict.common.loading : formatMoney(priced?.total ?? 0, locale)}
+            </p>
+          </div>
+          <button
+            type="submit"
+            disabled={submitDisabled}
+            className="glare-btn flex-1 min-h-[48px] rounded-full bg-ochre px-5 py-3 text-sm font-extrabold text-[#0b130f] shadow-lg shadow-ochre/25 hover:bg-ochre-hover disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            {submitting
+              ? dict.checkout.placing
+              : requiresWhatsapp
+                ? dict.checkout.placeOrderWhatsapp
+                : dict.checkout.placeOrder}
+          </button>
+        </div>
+      </div>
     </form>
   );
 }

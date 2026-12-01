@@ -7,6 +7,6 @@ export default async function AdminSettingsPage() {
   if (!(await isAdminAuthenticated())) {
     redirect("/admin/login");
   }
-  const settings = await getStoreSettings();
+  const settings = await getStoreSettings(undefined, { fresh: true });
   return <SettingsManager initialSettings={settings} />;
 }

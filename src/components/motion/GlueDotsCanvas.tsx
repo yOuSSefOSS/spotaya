@@ -55,11 +55,6 @@ function mixRgb(
   return `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
 }
 
-/**
- * Exact tangent cubic-Bezier metaball bridge (Paper.js / Hiroyuki Sato algorithm).
- * Produces genuinely silky, continuous viscous liquid-glue necks between two droplets
- * with zero sharp corners or wireframe spiderweb lines.
- */
 function drawMetaballBridge(
   ctx: CanvasRenderingContext2D,
   x1: number,
@@ -90,7 +85,6 @@ function drawMetaballBridge(
   const angleBetween = Math.atan2(dy, dx);
   const maxSpread = Math.acos(clamp((r1 - r2) / d, -1, 1));
 
-  // Smoothly taper neck spread near the snap-off distance so liquid breaks cleanly
   const distRatio = clamp((d - (r1 + r2) * 0.5) / Math.max(1, maxDist - (r1 + r2) * 0.5), 0, 1);
   const effectiveV = lerp(v, 0.28, distRatio * distRatio);
 
@@ -137,12 +131,11 @@ function drawMetaballBridge(
 }
 
 /**
- * React Bits Pro "Glue Dots" inspired viscous metaball dot-matrix canvas.
- * - Resting state: rhythmic dot field with a soft breathing diagonal emerald/amber wave
- *   (clean typography legibility, zero rectangular wireframe artifacts).
- * - Active pointer: dots stretch elastically from their sticky anchors toward the cursor,
- *   forming silky cubic-Bezier liquid metaball necks with their home anchors, close clumped
- *   neighbors, and the glowing cursor droplet, then snap back with damped spring physics.
+ * Viscous metaball Glue Dots background canvas.
+ * - Uses deltaTime scaling so physics run identically on 60Hz, 120Hz, and 144Hz displays.
+ * - Truly cancels rAF when offscreen or when the browser tab is hidden.
+ * - Caches bounding rect instead of forcing layout reflow on pointermove.
+ * - Uses a lightweight battery-friendly ambient mode on coarse/touch mobile screens.
  */
 export function GlueDotsCanvas({
   variant = "hero",
@@ -174,6 +167,9 @@ export function GlueDotsCanvas({
 
     const config = VARIANT_CONFIG[variant];
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const isTouchDevice =
+      window.matchMedia("(pointer: coarse)").matches ||
+      window.matchMedia("(hover: none)").matches;
 
     let width = 0;
     let height = 0;
@@ -182,7 +178,11 @@ export function GlueDotsCanvas({
     let rows = 0;
     let dots: GlueDot[] = [];
     let rafId = 0;
+    let running = false;
     let visible = true;
+    let cachedRect: DOMRect | null = null;
+    let lastTime = 0;
+    let lastDrawTime = 0;
 
     const pointer = {
       x: -9999,
@@ -193,17 +193,23 @@ export function GlueDotsCanvas({
       strength: 0,
     };
 
+    const refreshRect = () => {
+      if (!visible || document.hidden) return;
+      cachedRect = canvas.getBoundingClientRect();
+    };
+
     const buildGrid = () => {
       const rect = canvas.getBoundingClientRect();
+      cachedRect = rect;
       width = Math.max(1, Math.floor(rect.width));
       height = Math.max(1, Math.floor(rect.height));
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.min(window.devicePixelRatio || 1, isTouchDevice ? 1.5 : 2);
 
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const spacing = width < 640 ? config.spacing + 6 : config.spacing;
+      const spacing = isTouchDevice || width < 640 ? config.spacing + 12 : config.spacing;
       cols = Math.max(2, Math.floor(width / spacing) + 1);
       rows = Math.max(2, Math.floor(height / spacing) + 1);
       const offsetX = (width - (cols - 1) * spacing) * 0.5;
@@ -252,8 +258,9 @@ export function GlueDotsCanvas({
     }
 
     const onPointerMove = (e: PointerEvent) => {
-      if (e.pointerType === "touch") return;
-      const rect = canvas.getBoundingClientRect();
+      if (e.pointerType === "touch" || !visible || document.hidden) return;
+      const rect = cachedRect ?? canvas.getBoundingClientRect();
+      cachedRect = rect;
       const pad = 64;
       const inside =
         e.clientX >= rect.left - pad &&
@@ -277,58 +284,75 @@ export function GlueDotsCanvas({
       pointer.active = false;
     };
 
-    const ro = new ResizeObserver(() => {
-      buildGrid();
-      if (reducedMotion) drawStatic();
-    });
-    ro.observe(canvas);
-
-    const io = new IntersectionObserver(
-      (entries) => {
-        visible = entries[0]?.isIntersecting ?? true;
-      },
-      { threshold: 0.01 },
-    );
-    io.observe(canvas);
-
-    if (!reducedMotion) {
-      window.addEventListener("pointermove", onPointerMove, { passive: true });
-      window.addEventListener("pointerleave", onPointerLeave, { passive: true });
-    }
-
     let t = 0;
 
-    const frame = () => {
+    const frame = (now: number) => {
+      if (!visible || document.hidden) {
+        running = false;
+        rafId = 0;
+        return;
+      }
       rafId = window.requestAnimationFrame(frame);
-      if (!visible || width <= 1 || height <= 1) return;
 
-      t += 0.016;
+      if (width <= 1 || height <= 1) return;
+
+      // Throttle mobile ambient shimmer to ~25fps for smooth battery-friendly scrolling
+      if (isTouchDevice && now - lastDrawTime < 40) return;
+
+      const rawDt = lastTime ? (now - lastTime) / 1000 : 1 / 60;
+      lastTime = now;
+      lastDrawTime = now;
+      const dt = clamp(rawDt, 0.001, 0.05);
+      const step = dt * 60; // normalized to 60Hz reference
+
+      t += dt;
       const dark = isDarkRef.current;
 
       const restCol: readonly [number, number, number] = dark ? [44, 134, 96] : [14, 96, 56];
       const midCol: readonly [number, number, number] = dark ? [52, 211, 153] : [13, 140, 86];
       const hotCol: readonly [number, number, number] = dark ? [252, 172, 9] : [220, 128, 6];
 
+      // Lightweight mobile touch rendering path: gentle diagonal wave only, zero metaball bridges
+      if (isTouchDevice) {
+        ctx.clearRect(0, 0, width, height);
+        const baseAlpha = dark ? 0.2 : 0.16;
+        const maxAlpha = dark ? 0.45 : 0.34;
+        for (let i = 0; i < dots.length; i++) {
+          const d = dots[i];
+          const wave = 0.5 + 0.5 * Math.sin(t * 1.05 - d.homeX * 0.0065 - d.homeY * 0.0055);
+          const e = wave * wave * wave;
+          const r = d.baseRadius + e * 1.15;
+          const col = mixRgb(restCol, midCol, e, lerp(baseAlpha, maxAlpha, e));
+          ctx.beginPath();
+          ctx.arc(d.homeX, d.homeY, r, 0, Math.PI * 2);
+          ctx.fillStyle = col;
+          ctx.fill();
+        }
+        return;
+      }
+
       const targetStrength = pointer.active ? 1 : 0;
-      pointer.strength += (targetStrength - pointer.strength) * (pointer.active ? 0.16 : 0.09);
+      const strengthLerp = 1 - Math.pow(1 - (pointer.active ? 0.16 : 0.09), step);
+      pointer.strength += (targetStrength - pointer.strength) * strengthLerp;
 
       if (pointer.active) {
-        pointer.smoothX += (pointer.x - pointer.smoothX) * 0.24;
-        pointer.smoothY += (pointer.y - pointer.smoothY) * 0.24;
+        const smoothLerp = 1 - Math.pow(1 - 0.24, step);
+        pointer.smoothX += (pointer.x - pointer.smoothX) * smoothLerp;
+        pointer.smoothY += (pointer.y - pointer.smoothY) * smoothLerp;
       }
 
       const ax = pointer.smoothX;
       const ay = pointer.smoothY;
       const pullRadius = config.pullRadius;
       const pullRadiusSq = pullRadius * pullRadius;
+      const damping = Math.pow(0.72, step);
+      const energyLerp = 1 - Math.pow(1 - 0.2, step);
 
-      // 1. Update elastic spring-damper physics + gentle diagonal ambient wave
+      // 1. Update elastic spring-damper physics (frame-rate independent)
       for (let i = 0; i < dots.length; i++) {
         const d = dots[i];
-
-        // Subtle organic shimmer wave (keeps the backdrop alive without blocking text)
         const wave = 0.5 + 0.5 * Math.sin(t * 1.15 - d.homeX * 0.0065 - d.homeY * 0.0055);
-        const waveBoost = wave * wave * wave; // smooth narrow luminous crest
+        const waveBoost = wave * wave * wave;
         const ambientX = Math.cos(t * 0.9 + d.phase) * 1.1;
         const ambientY = Math.sin(t * 0.8 + d.phase * 1.1) * 1.1;
 
@@ -344,7 +368,6 @@ export function GlueDotsCanvas({
           if (distSq < pullRadiusSq) {
             const dist = Math.sqrt(distSq);
             const norm = 1 - dist / pullRadius;
-            // Smoothstep attraction curve for syrupy magnetic cling
             const ease = norm * norm * (3 - 2 * norm);
             const pull = Math.min(config.maxPull, dist * 0.54) * ease * pointer.strength;
             const invD = dist > 0.001 ? 1 / dist : 0;
@@ -354,18 +377,16 @@ export function GlueDotsCanvas({
           }
         }
 
-        // Bouncy underdamped spring for satisfying elastic snap-back
-        d.vx = (d.vx + (targetX - d.x) * 0.16) * 0.72;
-        d.vy = (d.vy + (targetY - d.y) * 0.16) * 0.72;
-        d.x += d.vx;
-        d.y += d.vy;
-        d.energy += (targetEnergy - d.energy) * 0.2;
+        d.vx = (d.vx + (targetX - d.x) * 0.16 * step) * damping;
+        d.vy = (d.vy + (targetY - d.y) * 0.16 * step) * damping;
+        d.x += d.vx * step;
+        d.y += d.vy * step;
+        d.energy += (targetEnergy - d.energy) * energyLerp;
         d.radius = lerp(d.baseRadius, config.maxR, d.energy);
       }
 
       ctx.clearRect(0, 0, width, height);
 
-      // Soft warm/emerald atmospheric glow around active cursor
       if (pointer.strength > 0.02) {
         const haloR = pullRadius * 0.95;
         const haloGrad = ctx.createRadialGradient(ax, ay, 4, ax, ay, haloR);
@@ -386,8 +407,6 @@ export function GlueDotsCanvas({
 
       const cursorR = lerp(4, config.cursorRadius, pointer.strength);
 
-      // 2. Anchor-to-Dot Viscous Glue Stretch:
-      // Each pulled dot stretches smoothly off a tiny sticky anchor bead at homeX/homeY
       if (pointer.strength > 0.02) {
         for (let i = 0; i < dots.length; i++) {
           const d = dots[i];
@@ -404,7 +423,6 @@ export function GlueDotsCanvas({
                 ? mixRgb(midCol, hotCol, (d.energy - 0.5) / 0.5, alpha)
                 : mixRgb(restCol, midCol, d.energy / 0.5, alpha);
 
-            // Tiny anchor residue bead
             ctx.beginPath();
             ctx.arc(d.homeX, d.homeY, anchorR, 0, Math.PI * 2);
             ctx.fillStyle = col;
@@ -427,7 +445,6 @@ export function GlueDotsCanvas({
         }
       }
 
-      // 3. Close-Range Clumped Droplet Fusion (true metaball proximity — NEVER wireframe sticks)
       if (pointer.strength > 0.05) {
         for (let r = 0; r < rows; r++) {
           for (let c = 0; c < cols; c++) {
@@ -461,7 +478,6 @@ export function GlueDotsCanvas({
         }
       }
 
-      // 4. Cursor Liquid Droplet Fusion — closest stretched dots fuse seamlessly into cursor bead
       if (pointer.strength > 0.05) {
         for (let i = 0; i < dots.length; i++) {
           const d = dots[i];
@@ -478,7 +494,6 @@ export function GlueDotsCanvas({
         }
       }
 
-      // 5. Draw all droplets with crisp liquid specular highlight
       for (let i = 0; i < dots.length; i++) {
         const d = dots[i];
         const e = d.energy;
@@ -503,7 +518,6 @@ export function GlueDotsCanvas({
         }
       }
 
-      // 6. Glowing liquid cursor droplet bead
       if (pointer.strength > 0.05) {
         ctx.beginPath();
         ctx.arc(ax, ay, cursorR * 0.78, 0, Math.PI * 2);
@@ -519,17 +533,70 @@ export function GlueDotsCanvas({
       }
     };
 
-    if (!reducedMotion) {
+    const startLoop = () => {
+      if (reducedMotion || running || !visible || document.hidden) return;
+      running = true;
+      lastTime = 0;
       rafId = window.requestAnimationFrame(frame);
+    };
+
+    const stopLoop = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      running = false;
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        stopLoop();
+      } else {
+        refreshRect();
+        startLoop();
+      }
+    };
+
+    const ro = new ResizeObserver(() => {
+      buildGrid();
+      if (reducedMotion) drawStatic();
+    });
+    ro.observe(canvas);
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        visible = entries[0]?.isIntersecting ?? true;
+        if (visible) {
+          refreshRect();
+          startLoop();
+        } else {
+          pointer.active = false;
+          stopLoop();
+        }
+      },
+      { threshold: 0.01 },
+    );
+    io.observe(canvas);
+
+    if (!reducedMotion) {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+      if (!isTouchDevice) {
+        window.addEventListener("pointermove", onPointerMove, { passive: true });
+        window.addEventListener("pointerleave", onPointerLeave, { passive: true });
+        window.addEventListener("scroll", refreshRect, { passive: true });
+      }
+      startLoop();
     }
 
     return () => {
       drawStaticRef.current = null;
-      window.cancelAnimationFrame(rafId);
+      stopLoop();
       ro.disconnect();
       io.disconnect();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerleave", onPointerLeave);
+      window.removeEventListener("scroll", refreshRect);
     };
   }, [variant]);
 

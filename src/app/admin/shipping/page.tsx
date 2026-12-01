@@ -7,6 +7,6 @@ export default async function AdminShippingPage() {
   if (!(await isAdminAuthenticated())) {
     redirect("/admin/login");
   }
-  const governorates = await getGovernorates({ activeOnly: false });
+  const governorates = await getGovernorates({ activeOnly: false, fresh: true });
   return <ShippingManager initialGovernorates={governorates} />;
 }

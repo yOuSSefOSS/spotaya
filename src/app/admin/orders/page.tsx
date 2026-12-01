@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { ORDER_STATUSES } from "@/db/schema";
 import { isAdminAuthenticated } from "@/lib/admin-auth";
 import { formatDate, formatMoney } from "@/lib/format";
-import { listOrders } from "@/lib/orders";
+import { listOrdersPaginated } from "@/lib/orders";
 
 export default async function AdminOrdersPage(props: PageProps<"/admin/orders">) {
   if (!(await isAdminAuthenticated())) {
@@ -14,30 +14,70 @@ export default async function AdminOrdersPage(props: PageProps<"/admin/orders">)
   const status = typeof sp.status === "string" ? sp.status : "all";
   const payment = typeof sp.payment === "string" ? sp.payment : "all";
   const q = typeof sp.q === "string" ? sp.q : "";
+  const page = Math.max(1, Number(typeof sp.page === "string" ? sp.page : "1") || 1);
 
-  const orders = await listOrders({ status, paymentMethod: payment, query: q });
+  const result = await listOrdersPaginated({
+    status,
+    paymentMethod: payment,
+    query: q,
+    page,
+    pageSize: 25,
+  });
 
-  const exportParams = new URLSearchParams();
-  if (status !== "all") exportParams.set("status", status);
-  if (payment !== "all") exportParams.set("payment", payment);
-  if (q) exportParams.set("q", q);
-  const exportHref = `/api/admin/orders/export${exportParams.toString() ? `?${exportParams.toString()}` : ""}`;
+  const makeParams = (extra?: Record<string, string | undefined>) => {
+    const p = new URLSearchParams();
+    if (status !== "all") p.set("status", status);
+    if (payment !== "all") p.set("payment", payment);
+    if (q) p.set("q", q);
+    if (extra) {
+      for (const [k, v] of Object.entries(extra)) {
+        if (v) p.set(k, v);
+      }
+    }
+    const qs = p.toString();
+    return qs ? `?${qs}` : "";
+  };
+
+  const standardExportHref = `/api/admin/orders/export${makeParams()}`;
+  const bostaExportHref = `/api/admin/orders/export${makeParams({ format: "bosta" })}`;
+  const mylerzExportHref = `/api/admin/orders/export${makeParams({ format: "mylerz" })}`;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-ink">Orders ({orders.length})</h1>
+          <h1 className="text-2xl font-extrabold text-ink">Orders ({result.totalCount})</h1>
           <p className="text-xs text-ink-muted">
-            Manage confirmations, deposits, InstaPay transfers, and courier exports.
+            Manage confirmations, deposits, InstaPay transfers, manual DM orders & Egypt courier exports.
           </p>
         </div>
-        <a
-          href={exportHref}
-          className="glare-btn rounded-full bg-pine px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-pine/20 hover:bg-pine-dark"
-        >
-          Export Filtered CSV
-        </a>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/admin/orders/new"
+            className="glare-btn rounded-full bg-ochre px-4 py-2 text-xs font-extrabold text-[#0b130f] shadow-md shadow-ochre/20 hover:bg-ochre-hover"
+          >
+            + Manual Order
+          </Link>
+          <a
+            href={standardExportHref}
+            className="rounded-full bg-pine px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-pine-dark transition-colors"
+          >
+            CSV
+          </a>
+          <a
+            href={bostaExportHref}
+            className="rounded-full border border-line bg-surface px-3.5 py-2 text-xs font-bold text-ink hover:border-pine/50 hover:text-pine-text transition-colors"
+          >
+            Bosta CSV
+          </a>
+          <a
+            href={mylerzExportHref}
+            className="rounded-full border border-line bg-surface px-3.5 py-2 text-xs font-bold text-ink hover:border-pine/50 hover:text-pine-text transition-colors"
+          >
+            Mylerz CSV
+          </a>
+        </div>
       </div>
 
       {/* Filters */}
@@ -46,7 +86,7 @@ export default async function AdminOrdersPage(props: PageProps<"/admin/orders">)
           type="search"
           name="q"
           defaultValue={q}
-          placeholder="Search order #, name, phone, city…"
+          placeholder="Search order #, name, phone, city, tracking…"
           className="flex-1 min-w-[200px] rounded-xl border border-line bg-canvas px-3.5 py-2 text-sm text-ink placeholder:text-ink-muted/60 focus:border-pine focus:bg-surface focus:outline-none"
         />
 
@@ -83,7 +123,7 @@ export default async function AdminOrdersPage(props: PageProps<"/admin/orders">)
 
       {/* Table */}
       <div className="surface-card rounded-3xl overflow-hidden">
-        {orders.length === 0 ? (
+        {result.orders.length === 0 ? (
           <div className="p-12 text-center text-sm text-ink-muted">No matching orders found.</div>
         ) : (
           <div className="overflow-x-auto">
@@ -100,7 +140,7 @@ export default async function AdminOrdersPage(props: PageProps<"/admin/orders">)
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {orders.map((order) => (
+                {result.orders.map((order) => (
                   <tr key={order.id} className="hover:bg-canvas/70 transition-colors">
                     <td className="px-4 py-3">
                       <Link
@@ -109,7 +149,10 @@ export default async function AdminOrdersPage(props: PageProps<"/admin/orders">)
                       >
                         {order.number}
                       </Link>
-                      <p className="text-[11px] text-ink-muted">{formatDate(order.createdAt, "en")}</p>
+                      <p className="text-[11px] text-ink-muted">
+                        {formatDate(order.createdAt, "en")}
+                        {order.source !== "web" ? ` · ${order.source.toUpperCase()}` : ""}
+                      </p>
                     </td>
                     <td className="px-4 py-3">
                       <p className="font-bold text-ink">{order.customerName}</p>
@@ -148,6 +191,33 @@ export default async function AdminOrdersPage(props: PageProps<"/admin/orders">)
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {/* Pagination Controls */}
+        {result.totalPages > 1 && (
+          <div className="flex items-center justify-between border-t border-line bg-canvas/50 px-5 py-3.5 text-xs">
+            <span className="font-semibold text-ink-muted">
+              Page {result.page} of {result.totalPages} ({result.totalCount} total)
+            </span>
+            <div className="flex items-center gap-2">
+              {result.page > 1 && (
+                <Link
+                  href={`/admin/orders${makeParams({ page: String(result.page - 1) })}`}
+                  className="rounded-full border border-line bg-surface px-3.5 py-1.5 font-bold text-ink hover:border-pine/50"
+                >
+                  ← Previous
+                </Link>
+              )}
+              {result.page < result.totalPages && (
+                <Link
+                  href={`/admin/orders${makeParams({ page: String(result.page + 1) })}`}
+                  className="rounded-full border border-line bg-surface px-3.5 py-1.5 font-bold text-ink hover:border-pine/50"
+                >
+                  Next →
+                </Link>
+              )}
+            </div>
           </div>
         )}
       </div>

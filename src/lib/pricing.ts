@@ -44,7 +44,7 @@ export type PricingInput = {
  * - Any valid bundle unlocks 1 free individual party game (if enabled & in stock).
  * - A bundle with `unlocksTrunkOrganizer: true` (Squad Trunk Kit / Pro: 4 chairs + 1 table) also unlocks
  *   the free gift-only Trunk Organizer Box (if enabled & in stock).
- * - COD without WhatsApp confirmation is allowed only when `subtotal <= settings.codDirectMax` (700 EGP).
+ * - COD without WhatsApp confirmation is allowed only when `subtotal <= settings.codDirectMax` (default 850 EGP).
  * - Variant stock is validated in aggregate across individual items, bundle components, and unlocked gifts.
  */
 export function priceCart(input: PricingInput, ctx: PricingContext): PricedCart {
@@ -204,6 +204,7 @@ export function priceCart(input: PricingInput, ctx: PricingContext): PricedCart 
       perBundleVariantCounts.set(found.variant.id, (perBundleVariantCounts.get(found.variant.id) ?? 0) + 1);
       components.push({
         slotLabel: slot.labelEn,
+        slotLabelAr: slot.labelAr || slot.labelEn,
         productId: found.product.id,
         productName: found.product.name,
         variantId: found.variant.id,

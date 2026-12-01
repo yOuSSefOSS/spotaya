@@ -1,10 +1,11 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { THEME_INIT_SCRIPT_CODE, THEME_STORAGE_KEY } from "@/lib/theme-script";
 
 export type Theme = "dark" | "light";
 
-const STORAGE_KEY = "spotaya-theme";
+const STORAGE_KEY = THEME_STORAGE_KEY;
 const DEFAULT_THEME: Theme = "dark";
 
 const listeners = new Set<() => void>();
@@ -131,10 +132,10 @@ export function useTheme(): ThemeContextValue {
  * Blocking inline script to apply the saved theme before first paint (zero FOUC).
  * Defaults to "dark" to showcase the nocturnal trunk-spot + Glue Dots aesthetic,
  * while immediately respecting any user toggle stored in localStorage.
+ * Coordinated with CSP via exact SHA-256 hash (`THEME_INIT_SCRIPT_HASH`) and optional request `nonce`.
  */
-export function ThemeInitScript() {
-  const code = `(function(){try{var t=localStorage.getItem('${STORAGE_KEY}');var d=t==='light'?false:true;var r=document.documentElement;r.classList.toggle('dark',d);r.dataset.theme=d?'dark':'light';}catch(e){document.documentElement.classList.add('dark');document.documentElement.dataset.theme='dark';}})();`;
-  return <script dangerouslySetInnerHTML={{ __html: code }} />;
+export function ThemeInitScript({ nonce }: { nonce?: string } = {}) {
+  return <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT_CODE }} />;
 }
 
 export function ThemeToggle({

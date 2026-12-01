@@ -15,10 +15,36 @@ const g = globalThis as unknown as { __spotayaDb?: GlobalDb };
 g.__spotayaDb ??= {};
 
 /**
- * Production / staging: set DATABASE_URL to a Postgres connection string (e.g. Supabase pooler URL)
- * and run `npm run db:migrate && npm run db:seed` once.
+ * Resolves the runtime Postgres connection URL, supporting Vercel + Supabase auto-injected env vars.
+ * Prefers pooled transaction URLs for serverless request handling.
+ */
+export function resolveRuntimeDatabaseUrl(): string | undefined {
+  return (
+    process.env.DATABASE_URL ||
+    process.env.POSTGRES_PRISMA_URL ||
+    process.env.POSTGRES_URL ||
+    undefined
+  );
+}
+
+/**
+ * Resolves the direct (non-pooling) Postgres URL for Drizzle migrations.
+ */
+export function resolveDirectDatabaseUrl(): string | undefined {
+  return (
+    process.env.DIRECT_DATABASE_URL ||
+    process.env.POSTGRES_URL_NON_POOLING ||
+    process.env.DATABASE_URL ||
+    process.env.POSTGRES_URL ||
+    undefined
+  );
+}
+
+/**
+ * Production / staging: set DATABASE_URL (or Vercel-Supabase POSTGRES_PRISMA_URL / POSTGRES_URL)
+ * and run `npm run db:setup` once.
  *
- * Local development without DATABASE_URL: an embedded Postgres (PGlite) is stored in `.data/pglite`,
+ * Local development without a Postgres URL: an embedded Postgres (PGlite) is stored in `.data/pglite`,
  * migrated and seeded automatically on first use.
  */
 export function getDb(): Promise<DB> {
@@ -30,27 +56,40 @@ export function getDb(): Promise<DB> {
 }
 
 async function createDb(): Promise<DB> {
-  const url = process.env.DATABASE_URL;
+  const url = resolveRuntimeDatabaseUrl();
   if (url) {
     const { default: postgres } = await import("postgres");
+    const isLocal = url.includes("localhost") || url.includes("127.0.0.1");
     const client = postgres(url, {
       max: Number(process.env.DATABASE_POOL_MAX ?? 5),
       // Supabase transaction pooler (port 6543) does not support prepared statements.
       prepare: false,
+      idle_timeout: 20,
+      connect_timeout: 10,
+      max_lifetime: 60 * 30,
+      ...(isLocal ? {} : { ssl: "require" }),
     });
     return drizzlePostgres(client, { schema });
   }
 
   if (process.env.NODE_ENV === "production" && process.env.ALLOW_PGLITE_IN_PRODUCTION !== "1") {
-    throw new Error("DATABASE_URL is not set. Configure a Postgres database for production.");
+    throw new Error(
+      "DATABASE_URL (or POSTGRES_URL / POSTGRES_PRISMA_URL) is not set. Configure a Postgres database for production.",
+    );
   }
 
   const dataDir = process.env.PGLITE_DIR ?? path.join(process.cwd(), ".data", "pglite");
   return createPgliteDb(dataDir, { seed: true });
 }
 
-/** Creates an embedded Postgres database. Pass `memory://` for an ephemeral in-memory DB (tests). */
-export async function createPgliteDb(dataDir: string, opts: { seed: boolean }): Promise<DB> {
+/**
+ * Creates an embedded Postgres database and returns a handle with `close()`.
+ * Pass `memory://` for an ephemeral in-memory DB (tests).
+ */
+export async function createPgliteHandle(
+  dataDir: string,
+  opts: { seed: boolean },
+): Promise<{ db: DB; close: () => Promise<void> }> {
   if (dataDir !== "memory://") {
     fs.mkdirSync(path.dirname(dataDir), { recursive: true });
   }
@@ -58,14 +97,25 @@ export async function createPgliteDb(dataDir: string, opts: { seed: boolean }): 
   const { drizzle } = await import("drizzle-orm/pglite");
   const { migrate } = await import("drizzle-orm/pglite/migrator");
   const client = dataDir === "memory://" ? new PGlite() : new PGlite(dataDir);
-  const db = drizzle(client, { schema });
-  await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
-  const typed = db as unknown as DB;
-  if (opts.seed) {
-    const { seedIfEmpty } = await import("./seed");
-    await seedIfEmpty(typed);
+  try {
+    const db = drizzle(client, { schema });
+    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+    const typed = db as unknown as DB;
+    if (opts.seed) {
+      const { seedIfEmpty } = await import("./seed");
+      await seedIfEmpty(typed);
+    }
+    return { db: typed, close: () => client.close() };
+  } catch (err) {
+    await client.close().catch(() => {});
+    throw err;
   }
-  return typed;
+}
+
+/** Creates an embedded Postgres database. Pass `memory://` for an ephemeral in-memory DB (tests). */
+export async function createPgliteDb(dataDir: string, opts: { seed: boolean }): Promise<DB> {
+  const { db } = await createPgliteHandle(dataDir, opts);
+  return db;
 }
 
 export { schema };

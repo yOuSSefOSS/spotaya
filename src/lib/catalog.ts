@@ -1,4 +1,6 @@
+import { cache } from "react";
 import { asc, eq } from "drizzle-orm";
+import { revalidateTag, unstable_cache } from "next/cache";
 import { getDb, type DBOrTx } from "@/db";
 import {
   bundles,
@@ -12,17 +14,47 @@ import {
   type PromoCode,
   type StoreSettings,
 } from "@/db/schema";
-import { DEFAULT_SETTINGS } from "./settings-defaults";
+import type { Locale } from "@/i18n/config";
 import type { PricingContext, ProductWithVariants } from "./pricing";
+import { DEFAULT_SETTINGS } from "./settings-defaults";
 
-export async function getStoreSettings(dbArg?: DBOrTx): Promise<StoreSettings> {
+export const CACHE_TAGS = {
+  catalog: "catalog",
+  products: "products",
+  bundles: "bundles",
+  settings: "settings",
+  governorates: "governorates",
+} as const;
+
+export type CacheTag = (typeof CACHE_TAGS)[keyof typeof CACHE_TAGS];
+
+function canUseNextCache(): boolean {
+  return !process.env.VITEST && process.env.NODE_ENV !== "test";
+}
+
+/**
+ * Safely invalidates Next.js cache tags using the Next.js 16 `revalidateTag(tag, "max")` signature.
+ * No-ops gracefully in non-Next runtimes (e.g. Vitest or CLI scripts).
+ */
+export function revalidateCatalogTags(...tags: CacheTag[]): void {
+  if (!canUseNextCache()) return;
+  for (const tag of new Set(tags)) {
+    try {
+      revalidateTag(tag, "max");
+    } catch {
+      // Outside Next.js request context (e.g. standalone script / test)
+    }
+  }
+}
+
+async function queryStoreSettings(dbArg?: DBOrTx): Promise<StoreSettings> {
   const db = dbArg ?? (await getDb());
   const rows = await db.select().from(settings).where(eq(settings.id, 1)).limit(1);
   if (rows.length === 0) return DEFAULT_SETTINGS;
   return { ...DEFAULT_SETTINGS, ...rows[0].data };
 }
 
-export async function getAllProductsWithVariants(
+async function queryAllProductsWithVariants(
   opts?: { activeOnly?: boolean; includeGiftOnly?: boolean },
   dbArg?: DBOrTx,
 ): Promise<ProductWithVariants[]> {
@@ -48,11 +80,12 @@ export async function getAllProductsWithVariants(
     })
     .map((p) => ({
       ...p,
+      galleryUrls: Array.isArray(p.galleryUrls) ? p.galleryUrls : [],
       variants: variantsByProduct.get(p.id) ?? [],
     }));
 }
 
-export async function getProductBySlug(
+async function queryProductBySlug(
   slug: string,
   opts?: { activeOnly?: boolean },
   dbArg?: DBOrTx,
@@ -68,17 +101,18 @@ export async function getProductBySlug(
     .orderBy(asc(productVariants.sortOrder), asc(productVariants.id));
   return {
     ...prod,
+    galleryUrls: Array.isArray(prod.galleryUrls) ? prod.galleryUrls : [],
     variants: opts?.activeOnly ? vars.filter((v) => v.active) : vars,
   };
 }
 
-export async function getBundles(opts?: { activeOnly?: boolean }, dbArg?: DBOrTx): Promise<Bundle[]> {
+async function queryBundles(opts?: { activeOnly?: boolean }, dbArg?: DBOrTx): Promise<Bundle[]> {
   const db = dbArg ?? (await getDb());
   const rows = await db.select().from(bundles).orderBy(asc(bundles.sortOrder), asc(bundles.id));
   return opts?.activeOnly ? rows.filter((b) => b.active) : rows;
 }
 
-export async function getBundleBySlug(
+async function queryBundleBySlug(
   slug: string,
   opts?: { activeOnly?: boolean },
   dbArg?: DBOrTx,
@@ -90,10 +124,164 @@ export async function getBundleBySlug(
   return row;
 }
 
-export async function getGovernorates(opts?: { activeOnly?: boolean }, dbArg?: DBOrTx): Promise<Governorate[]> {
+async function queryGovernorates(opts?: { activeOnly?: boolean }, dbArg?: DBOrTx): Promise<Governorate[]> {
   const db = dbArg ?? (await getDb());
   const rows = await db.select().from(governorates).orderBy(asc(governorates.sortOrder), asc(governorates.id));
   return opts?.activeOnly ? rows.filter((g) => g.active) : rows;
+}
+
+const cachedStoreSettings = unstable_cache(
+  async () => queryStoreSettings(),
+  ["spotaya-store-settings"],
+  { tags: [CACHE_TAGS.settings, CACHE_TAGS.catalog], revalidate: 60 },
+);
+
+const cachedProducts = unstable_cache(
+  async (activeOnly: boolean, includeGiftOnly: boolean) =>
+    queryAllProductsWithVariants({ activeOnly, includeGiftOnly }),
+  ["spotaya-products"],
+  { tags: [CACHE_TAGS.products, CACHE_TAGS.catalog], revalidate: 60 },
+);
+
+const cachedProductBySlug = unstable_cache(
+  async (slug: string, activeOnly: boolean) => queryProductBySlug(slug, { activeOnly }),
+  ["spotaya-product-by-slug"],
+  { tags: [CACHE_TAGS.products, CACHE_TAGS.catalog], revalidate: 60 },
+);
+
+const cachedBundles = unstable_cache(
+  async (activeOnly: boolean) => queryBundles({ activeOnly }),
+  ["spotaya-bundles"],
+  { tags: [CACHE_TAGS.bundles, CACHE_TAGS.catalog], revalidate: 60 },
+);
+
+const cachedBundleBySlug = unstable_cache(
+  async (slug: string, activeOnly: boolean) => queryBundleBySlug(slug, { activeOnly }),
+  ["spotaya-bundle-by-slug"],
+  { tags: [CACHE_TAGS.bundles, CACHE_TAGS.catalog], revalidate: 60 },
+);
+
+const cachedGovernorates = unstable_cache(
+  async (activeOnly: boolean) => queryGovernorates({ activeOnly }),
+  ["spotaya-governorates"],
+  { tags: [CACHE_TAGS.governorates, CACHE_TAGS.catalog], revalidate: 60 },
+);
+
+const getStoreSettingsDeduped = cache(async () => {
+  if (!canUseNextCache()) return queryStoreSettings();
+  try {
+    return await cachedStoreSettings();
+  } catch {
+    return queryStoreSettings();
+  }
+});
+
+const getProductsDeduped = cache(async (activeOnly: boolean, includeGiftOnly: boolean) => {
+  if (!canUseNextCache()) return queryAllProductsWithVariants({ activeOnly, includeGiftOnly });
+  try {
+    return await cachedProducts(activeOnly, includeGiftOnly);
+  } catch {
+    return queryAllProductsWithVariants({ activeOnly, includeGiftOnly });
+  }
+});
+
+const getProductBySlugDeduped = cache(async (slug: string, activeOnly: boolean) => {
+  if (!canUseNextCache()) return queryProductBySlug(slug, { activeOnly });
+  try {
+    return await cachedProductBySlug(slug, activeOnly);
+  } catch {
+    return queryProductBySlug(slug, { activeOnly });
+  }
+});
+
+const getBundlesDeduped = cache(async (activeOnly: boolean) => {
+  if (!canUseNextCache()) return queryBundles({ activeOnly });
+  try {
+    return await cachedBundles(activeOnly);
+  } catch {
+    return queryBundles({ activeOnly });
+  }
+});
+
+const getBundleBySlugDeduped = cache(async (slug: string, activeOnly: boolean) => {
+  if (!canUseNextCache()) return queryBundleBySlug(slug, { activeOnly });
+  try {
+    return await cachedBundleBySlug(slug, activeOnly);
+  } catch {
+    return queryBundleBySlug(slug, { activeOnly });
+  }
+});
+
+const getGovernoratesDeduped = cache(async (activeOnly: boolean) => {
+  if (!canUseNextCache()) return queryGovernorates({ activeOnly });
+  try {
+    return await cachedGovernorates(activeOnly);
+  } catch {
+    return queryGovernorates({ activeOnly });
+  }
+});
+
+export async function getStoreSettings(dbArg?: DBOrTx, opts?: { fresh?: boolean }): Promise<StoreSettings> {
+  if (dbArg || opts?.fresh) return queryStoreSettings(dbArg);
+  return getStoreSettingsDeduped();
+}
+
+export async function getAllProductsWithVariants(
+  opts?: { activeOnly?: boolean; includeGiftOnly?: boolean; fresh?: boolean },
+  dbArg?: DBOrTx,
+): Promise<ProductWithVariants[]> {
+  const activeOnly = Boolean(opts?.activeOnly);
+  const includeGiftOnly = opts?.includeGiftOnly !== false;
+  if (dbArg || opts?.fresh) {
+    return queryAllProductsWithVariants({ activeOnly, includeGiftOnly }, dbArg);
+  }
+  return getProductsDeduped(activeOnly, includeGiftOnly);
+}
+
+export async function getProductBySlug(
+  slug: string,
+  opts?: { activeOnly?: boolean; fresh?: boolean },
+  dbArg?: DBOrTx,
+): Promise<ProductWithVariants | null> {
+  const activeOnly = Boolean(opts?.activeOnly);
+  if (dbArg || opts?.fresh) {
+    return queryProductBySlug(slug, { activeOnly }, dbArg);
+  }
+  return getProductBySlugDeduped(slug, activeOnly);
+}
+
+export async function getBundles(
+  opts?: { activeOnly?: boolean; fresh?: boolean },
+  dbArg?: DBOrTx,
+): Promise<Bundle[]> {
+  const activeOnly = Boolean(opts?.activeOnly);
+  if (dbArg || opts?.fresh) {
+    return queryBundles({ activeOnly }, dbArg);
+  }
+  return getBundlesDeduped(activeOnly);
+}
+
+export async function getBundleBySlug(
+  slug: string,
+  opts?: { activeOnly?: boolean; fresh?: boolean },
+  dbArg?: DBOrTx,
+): Promise<Bundle | null> {
+  const activeOnly = Boolean(opts?.activeOnly);
+  if (dbArg || opts?.fresh) {
+    return queryBundleBySlug(slug, { activeOnly }, dbArg);
+  }
+  return getBundleBySlugDeduped(slug, activeOnly);
+}
+
+export async function getGovernorates(
+  opts?: { activeOnly?: boolean; fresh?: boolean },
+  dbArg?: DBOrTx,
+): Promise<Governorate[]> {
+  const activeOnly = Boolean(opts?.activeOnly);
+  if (dbArg || opts?.fresh) {
+    return queryGovernorates({ activeOnly }, dbArg);
+  }
+  return getGovernoratesDeduped(activeOnly);
 }
 
 export async function getGovernorateByCode(code: string, dbArg?: DBOrTx): Promise<Governorate | null> {
@@ -110,15 +298,18 @@ export async function getPromoByCode(code: string, dbArg?: DBOrTx): Promise<Prom
   return row ?? null;
 }
 
+/**
+ * Always queries live uncached Postgres state for server-authoritative pricing, stock checks, and checkout.
+ */
 export async function loadPricingContext(
   opts: { promoCode?: string | null; governorateCode?: string | null },
   dbArg?: DBOrTx,
 ): Promise<PricingContext> {
   const db = dbArg ?? (await getDb());
   const [allProducts, allBundles, storeSettings, promo, governorate] = await Promise.all([
-    getAllProductsWithVariants({ activeOnly: false, includeGiftOnly: true }, db),
-    getBundles({ activeOnly: false }, db),
-    getStoreSettings(db),
+    queryAllProductsWithVariants({ activeOnly: false, includeGiftOnly: true }, db),
+    queryBundles({ activeOnly: false }, db),
+    queryStoreSettings(db),
     opts.promoCode ? getPromoByCode(opts.promoCode, db) : Promise.resolve(null),
     opts.governorateCode ? getGovernorateByCode(opts.governorateCode, db) : Promise.resolve(null),
   ]);
@@ -141,4 +332,26 @@ export function computeBundleSeparateTotal(bundle: Bundle, productList: ProductW
     if (first) total += first.price;
   }
   return total;
+}
+
+/**
+ * Derives live shipping coverage text from active governorates in Postgres
+ * so expanding beyond North Egypt in `/admin/shipping` automatically updates storefront copy.
+ */
+export function getShippingCoverageCopy(
+  activeGovernorates: Governorate[],
+  locale: Locale,
+): { trustText: string; marqueeText: string } {
+  const activeZones = new Set(activeGovernorates.filter((g) => g.active).map((g) => g.zone));
+  const coversAllEgypt = activeZones.has("Upper Egypt") || activeZones.has("Sinai & Red Sea");
+
+  if (coversAllEgypt) {
+    return locale === "ar"
+      ? { trustText: "توصيل لكل محافظات مصر", marqueeText: "توصيل لكل محافظات مصر" }
+      : { trustText: "Delivery across Egypt", marqueeText: "DELIVERING ACROSS EGYPT" };
+  }
+
+  return locale === "ar"
+    ? { trustText: "توصيل لمحافظات شمال مصر", marqueeText: "توصيل لمحافظات شمال مصر" }
+    : { trustText: "Delivery across North Egypt", marqueeText: "DELIVERING ACROSS NORTH EGYPT" };
 }

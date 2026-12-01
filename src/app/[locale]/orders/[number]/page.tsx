@@ -1,11 +1,27 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CopyButton } from "@/components/CopyButton";
-import { isLocale } from "@/i18n/config";
+import { PurchaseTracker } from "@/components/AnalyticsPixels";
+import { CopyButton, CopyReceiptLinkButton } from "@/components/CopyButton";
+import { OrderStatusStepper } from "@/components/OrderStatusStepper";
+import { isLocale, type Locale } from "@/i18n/config";
 import { fmt, getDictionary } from "@/i18n";
 import { getStoreSettings } from "@/lib/catalog";
 import { formatDate, formatMoney, whatsappLink } from "@/lib/format";
 import { getOrderByNumberAndToken } from "@/lib/orders";
+
+export async function generateMetadata(props: {
+  params: Promise<{ locale: string; number: string }>;
+}): Promise<Metadata> {
+  const { locale } = await props.params;
+  const resolved: Locale = isLocale(locale) ? locale : "en";
+  const dict = getDictionary(resolved);
+  return {
+    title: dict.order.thanks,
+    robots: { index: false, follow: false },
+    referrer: "no-referrer",
+  };
+}
 
 export default async function OrderConfirmationPage(
   props: PageProps<"/[locale]/orders/[number]">,
@@ -35,7 +51,7 @@ export default async function OrderConfirmationPage(
         <h1 className="text-2xl font-extrabold text-ink">{dict.order.notFound}</h1>
         <Link
           href={`/${locale}/track`}
-          className="glare-btn inline-flex rounded-full bg-pine px-7 py-3 text-sm font-bold text-white"
+          className="glare-btn inline-flex min-h-[46px] items-center rounded-full bg-pine px-7 py-3 text-sm font-bold text-white"
         >
           {dict.nav.track}
         </Link>
@@ -44,7 +60,7 @@ export default async function OrderConfirmationPage(
   }
 
   const totalFormatted = formatMoney(order.total, locale);
-  const codMaxFormatted = formatMoney(settings.codDirectMax, locale);
+  const codMaxFormatted = formatMoney(order.codDirectMaxSnapshot, locale);
 
   const whatsappConfirmMsg = fmt(dict.order.whatsappMessageConfirm, {
     number: order.number,
@@ -62,14 +78,28 @@ export default async function OrderConfirmationPage(
         ? "border border-red-500/35 bg-red-500/15 text-red-600 dark:text-red-300"
         : "border border-pine/30 bg-pine/15 text-pine-text";
 
+  const remainingCod =
+    order.paymentMethod === "cod" && order.paymentStatus === "deposit_paid" && order.depositAmount
+      ? Math.max(0, order.total - order.depositAmount)
+      : null;
+
+  const numItems = order.items.reduce((sum, i) => sum + i.quantity, 0);
+
   return (
-    <div className="mx-auto max-w-3xl px-4 sm:px-6 py-10 sm:py-14 space-y-6">
+    <div className="mx-auto max-w-3xl px-4 sm:px-6 py-8 sm:py-14 space-y-6">
+      <PurchaseTracker orderNumber={order.number} total={order.total} numItems={numItems} />
+
       {/* Header */}
-      <div className="surface-card rounded-3xl p-6 sm:p-8 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className={`rounded-full px-3.5 py-1 text-xs font-extrabold ${statusTone}`}>
-            {dict.order.statuses[order.status]}
-          </span>
+      <div className="surface-card rounded-3xl p-5 sm:p-8 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`rounded-full px-3.5 py-1 text-xs font-extrabold ${statusTone}`}>
+              {dict.order.statuses[order.status]}
+            </span>
+            <span className="rounded-full border border-line bg-canvas px-3 py-1 text-xs font-bold text-ink-muted">
+              {dict.order.paymentStatuses[order.paymentStatus]}
+            </span>
+          </div>
           <span className="text-xs text-ink-muted">
             {fmt(dict.track.placedOn, { date: formatDate(order.createdAt, locale) })}
           </span>
@@ -78,6 +108,7 @@ export default async function OrderConfirmationPage(
         <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-ink">
           {dict.order.thanks}
         </h1>
+
         <div className="flex flex-wrap items-center gap-2.5 text-sm text-ink-muted">
           <span>{dict.order.number}:</span>
           <code className="rounded-xl border border-line bg-canvas px-3 py-1 font-extrabold text-ink" dir="ltr">
@@ -85,16 +116,50 @@ export default async function OrderConfirmationPage(
           </code>
           <CopyButton
             text={order.number}
-            label={locale === "ar" ? "نسخ" : "Copy"}
-            copiedLabel={locale === "ar" ? "اتنسخ ✓" : "Copied ✓"}
+            label={dict.common.copy}
+            copiedLabel={dict.common.copied}
+          />
+          <CopyReceiptLinkButton
+            label={dict.common.copyLink}
+            copiedLabel={dict.common.copiedLink}
           />
         </div>
         <p className="text-xs text-ink-muted">{dict.order.keepLink}</p>
+
+        <OrderStatusStepper status={order.status} locale={locale} />
       </div>
 
-      {/* Contextual Action Card: COD > 700 WhatsApp Confirmation */}
+      {/* Courier Tracking Card when available */}
+      {(order.trackingNumber || order.courierName) && (
+        <div className="rounded-3xl border border-pine/30 bg-pine/10 p-5 flex flex-wrap items-center justify-between gap-3 text-sm">
+          <div className="space-y-0.5">
+            {order.courierName && (
+              <p className="text-xs font-bold text-pine-text">
+                {dict.order.courier}: <span className="text-ink">{order.courierName}</span>
+              </p>
+            )}
+            {order.trackingNumber && (
+              <p className="text-xs text-ink-muted">
+                {dict.order.tracking}:{" "}
+                <code className="font-extrabold text-ink" dir="ltr">
+                  {order.trackingNumber}
+                </code>
+              </p>
+            )}
+          </div>
+          {order.trackingNumber && (
+            <CopyButton
+              text={order.trackingNumber}
+              label={dict.common.copy}
+              copiedLabel={dict.common.copied}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Contextual Action Card: COD > codDirectMax WhatsApp Confirmation */}
       {order.status === "pending_whatsapp" && (
-        <div className="rounded-3xl border-2 border-ochre bg-ochre/12 p-6 sm:p-8 space-y-4 shadow-lg shadow-ochre/10">
+        <div className="rounded-3xl border-2 border-ochre bg-ochre/12 p-5 sm:p-8 space-y-4 shadow-lg shadow-ochre/10">
           <h2 className="text-xl font-extrabold text-ink">{dict.order.whatsappStepTitle}</h2>
           <p className="text-sm sm:text-base text-ink/90 leading-relaxed">
             {fmt(dict.order.whatsappStepBody, { amount: codMaxFormatted })}
@@ -103,7 +168,7 @@ export default async function OrderConfirmationPage(
             href={whatsappLink(settings.whatsappNumber, whatsappConfirmMsg)}
             target="_blank"
             rel="noreferrer"
-            className="glare-btn inline-flex items-center justify-center gap-2 rounded-full bg-[#167D42] px-7 py-3.5 text-sm font-bold text-white shadow-lg shadow-[#167D42]/30 hover:bg-[#126635]"
+            className="glare-btn inline-flex min-h-[48px] w-full sm:w-auto items-center justify-center gap-2 rounded-full bg-[#167D42] px-7 py-3.5 text-sm font-bold text-white shadow-lg shadow-[#167D42]/30 hover:bg-[#126635]"
           >
             <span>{dict.order.whatsappCta}</span>
             <span aria-hidden="true">{locale === "ar" ? "←" : "→"}</span>
@@ -113,7 +178,7 @@ export default async function OrderConfirmationPage(
 
       {/* Contextual Action Card: InstaPay Transfer Instructions */}
       {order.status === "awaiting_payment" && (
-        <div className="rounded-3xl border-2 border-pine bg-pine/10 p-6 sm:p-8 space-y-4">
+        <div className="rounded-3xl border-2 border-pine bg-pine/10 p-5 sm:p-8 space-y-4">
           <h2 className="text-xl font-extrabold text-ink">{dict.order.instapayTitle}</h2>
           <p className="text-sm sm:text-base text-ink/90 leading-relaxed">
             {fmt(dict.order.instapayBody, { amount: totalFormatted })}
@@ -129,8 +194,8 @@ export default async function OrderConfirmationPage(
               </div>
               <CopyButton
                 text={settings.instapayHandle}
-                label={locale === "ar" ? "نسخ" : "Copy"}
-                copiedLabel={locale === "ar" ? "اتنسخ ✓" : "Copied ✓"}
+                label={dict.common.copy}
+                copiedLabel={dict.common.copied}
               />
             </div>
             <div className="border-t border-line pt-2.5">
@@ -146,7 +211,7 @@ export default async function OrderConfirmationPage(
             href={whatsappLink(settings.whatsappNumber, whatsappInstapayMsg)}
             target="_blank"
             rel="noreferrer"
-            className="glare-btn inline-flex items-center justify-center gap-2 rounded-full bg-[#167D42] px-7 py-3.5 text-sm font-bold text-white shadow-lg shadow-[#167D42]/30 hover:bg-[#126635]"
+            className="glare-btn inline-flex min-h-[48px] w-full sm:w-auto items-center justify-center gap-2 rounded-full bg-[#167D42] px-7 py-3.5 text-sm font-bold text-white shadow-lg shadow-[#167D42]/30 hover:bg-[#126635]"
           >
             <span>{dict.order.instapayCta}</span>
             <span aria-hidden="true">{locale === "ar" ? "←" : "→"}</span>
@@ -154,9 +219,9 @@ export default async function OrderConfirmationPage(
         </div>
       )}
 
-      {/* Direct COD <= 700 Confirmation Card */}
+      {/* Direct COD <= codDirectMax Confirmation Card */}
       {order.status === "new" && (
-        <div className="rounded-3xl border border-pine/30 bg-pine/10 p-6 space-y-2">
+        <div className="rounded-3xl border border-pine/30 bg-pine/10 p-5 sm:p-6 space-y-2">
           <h2 className="text-lg font-extrabold text-pine-text">{dict.order.codTitle}</h2>
           <p className="text-sm text-ink/90">
             {fmt(dict.order.codBody, { amount: totalFormatted })}
@@ -165,7 +230,7 @@ export default async function OrderConfirmationPage(
       )}
 
       {/* Order Details */}
-      <div className="surface-card rounded-3xl p-6 sm:p-8 space-y-6">
+      <div className="surface-card rounded-3xl p-5 sm:p-8 space-y-6">
         <div className="space-y-3">
           <h2 className="text-xs font-bold uppercase tracking-[0.16em] text-ink-muted">
             {dict.order.items}
@@ -187,8 +252,13 @@ export default async function OrderConfirmationPage(
                       </span>
                     </div>
                     {item.components && item.components.length > 0 && (
-                      <p className="text-xs text-ink-muted rtl:text-right" dir="ltr">
-                        {item.components.map((c) => `${c.slotLabel}: ${c.variantName}`).join(" · ")}
+                      <p className="text-xs text-ink-muted">
+                        {item.components
+                          .map(
+                            (c) =>
+                              `${locale === "ar" && c.slotLabelAr ? c.slotLabelAr : c.slotLabel}: ${c.variantName}`,
+                          )
+                          .join(" · ")}
                       </p>
                     )}
                   </div>
@@ -201,7 +271,7 @@ export default async function OrderConfirmationPage(
           </ul>
         </div>
 
-        {/* Totals */}
+        {/* Totals using historical snapshot thresholds/percentages */}
         <div className="space-y-2 border-t border-line pt-4 text-sm">
           <div className="flex justify-between text-ink-muted">
             <span>{dict.cart.subtotal}</span>
@@ -211,8 +281,8 @@ export default async function OrderConfirmationPage(
             <div className="flex justify-between text-pine-text">
               <span>
                 {fmt(dict.cart.autoDiscount, {
-                  percent: settings.autoDiscountPercent,
-                  threshold: formatMoney(settings.autoDiscountThreshold, locale),
+                  percent: order.autoDiscountPercentSnapshot,
+                  threshold: formatMoney(order.autoDiscountThresholdSnapshot, locale),
                 })}
               </span>
               <span className="font-bold">−{formatMoney(order.autoDiscount, locale)}</span>
@@ -232,6 +302,22 @@ export default async function OrderConfirmationPage(
             <span>{dict.cart.total}</span>
             <span>{totalFormatted}</span>
           </div>
+          {order.depositAmount !== null && order.depositAmount > 0 && (
+            <div className="flex justify-between text-xs font-bold text-pine-text pt-1">
+              <span>
+                {order.paymentStatus === "deposit_paid"
+                  ? dict.order.depositPaid
+                  : dict.order.depositRequested}
+              </span>
+              <span>{formatMoney(order.depositAmount, locale)}</span>
+            </div>
+          )}
+          {remainingCod !== null && (
+            <div className="flex justify-between text-xs font-extrabold text-ink">
+              <span>{dict.order.remainingCod}</span>
+              <span>{formatMoney(remainingCod, locale)}</span>
+            </div>
+          )}
         </div>
 
         {/* Delivery & Payment info */}
@@ -257,6 +343,7 @@ export default async function OrderConfirmationPage(
             <p className="font-bold text-ink">
               {order.paymentMethod === "instapay" ? dict.checkout.instapay : dict.checkout.cod}
             </p>
+            <p className="text-xs text-ink-muted">{dict.order.paymentStatuses[order.paymentStatus]}</p>
           </div>
         </div>
       </div>
@@ -264,7 +351,7 @@ export default async function OrderConfirmationPage(
       <div className="text-center">
         <Link
           href={`/${locale}/shop`}
-          className="inline-flex rounded-full border border-line bg-surface px-7 py-3 text-sm font-bold text-ink hover:border-pine/50 hover:text-pine-text transition-colors"
+          className="inline-flex min-h-[46px] items-center rounded-full border border-line bg-surface px-7 py-3 text-sm font-bold text-ink hover:border-pine/50 hover:text-pine-text transition-colors"
         >
           {dict.cart.continue}
         </Link>

@@ -31,7 +31,7 @@ function LocaleSwitchLink({
     <Link
       href={href}
       aria-label={ariaLabel}
-      className="inline-flex h-9 items-center gap-1 sm:gap-1.5 rounded-full border border-line bg-surface/90 px-2.5 sm:px-3 text-xs font-semibold text-ink hover:border-pine/50 hover:text-pine-text transition-all duration-200 hover:-translate-y-0.5 active:scale-95 shadow-xs"
+      className="inline-flex h-11 sm:h-9 min-w-[44px] sm:min-w-0 items-center justify-center gap-1 sm:gap-1.5 rounded-full border border-line bg-surface/90 px-2.5 sm:px-3 text-xs font-semibold text-ink hover:border-pine/50 hover:text-pine-text transition-all duration-200 hover:-translate-y-0.5 active:scale-95 shadow-xs"
     >
       <svg
         width="13"
@@ -66,7 +66,7 @@ export function SiteHeader({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
-  // Sliding pill highlight for desktop nav
+  const headerRef = useRef<HTMLElement | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
   const linkRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
   const [hoveredHref, setHoveredHref] = useState<string | null>(null);
@@ -90,6 +90,36 @@ export function SiteHeader({
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
   const activeHref = navLinks.find((l) => isActive(l.href))?.href ?? null;
   const pillTarget = hoveredHref ?? activeHref;
+
+  // Close mobile menu automatically on route change
+  const prevPathnameRef = useRef(pathname);
+  useEffect(() => {
+    if (prevPathnameRef.current !== pathname) {
+      prevPathnameRef.current = pathname;
+      const raf = window.requestAnimationFrame(() => setMobileOpen(false));
+      return () => window.cancelAnimationFrame(raf);
+    }
+  }, [pathname]);
+
+  // Close mobile menu on Escape or outside click
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (headerRef.current && target && !headerRef.current.contains(target)) {
+        setMobileOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [mobileOpen]);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
@@ -136,15 +166,15 @@ export function SiteHeader({
   }, [pillTarget, locale]);
 
   return (
-    <header className="sticky top-0 z-40">
+    <header ref={headerRef} className="sticky top-0 z-40">
       {announcement && (
-        <div className="relative overflow-hidden bg-[#062415] dark:bg-[#05140d] border-b border-white/10 text-white px-4 py-2 text-center text-xs font-semibold tracking-wide">
-          <span className="inline-flex items-center justify-center gap-2">
+        <div className="relative overflow-hidden bg-[#062415] dark:bg-[#05140d] border-b border-white/10 text-white px-3 sm:px-4 py-2 text-center text-[11.5px] sm:text-xs font-semibold tracking-wide">
+          <span className="inline-flex items-center justify-center gap-2 max-w-full">
             <span className="relative flex h-2 w-2 shrink-0">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-ochre-bright opacity-75" />
               <span className="relative inline-flex rounded-full h-2 w-2 bg-ochre-bright" />
             </span>
-            <span className="text-white/95">{announcement}</span>
+            <span className="text-white/95 truncate">{announcement}</span>
           </span>
         </div>
       )}
@@ -156,7 +186,7 @@ export function SiteHeader({
             : "border-line/70"
         }`}
       >
-        <div className="mx-auto flex h-[64px] sm:h-[68px] max-w-6xl items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6">
+        <div className="mx-auto flex h-[62px] sm:h-[68px] max-w-6xl items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6">
           {/* Brand Logo — untouched client asset */}
           <Link
             href={`/${locale}`}
@@ -172,8 +202,8 @@ export function SiteHeader({
               alt="spotaya"
               width={420}
               height={120}
-              priority
-              className="relative h-8 sm:h-10 w-auto block drop-shadow-xs"
+              loading="eager"
+              className="relative h-7 sm:h-10 w-auto block drop-shadow-xs"
             />
           </Link>
 
@@ -228,12 +258,13 @@ export function SiteHeader({
             })}
           </nav>
 
-          {/* Right Controls */}
+          {/* Right Controls (44px mobile thumb targets) */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <ThemeToggle
               lightLabel={dict.nav.lightMode}
               darkLabel={dict.nav.darkMode}
               compact
+              className="h-11 w-11 sm:h-9 sm:w-9"
             />
 
             <Suspense
@@ -241,7 +272,7 @@ export function SiteHeader({
                 <Link
                   href={switchedHref}
                   aria-label={dict.nav.languageLabel}
-                  className="inline-flex h-9 items-center rounded-full border border-line bg-surface/90 px-2.5 sm:px-3 text-xs font-semibold text-ink hover:border-pine/50 transition-colors"
+                  className="inline-flex h-11 sm:h-9 min-w-[44px] sm:min-w-0 items-center justify-center rounded-full border border-line bg-surface/90 px-2.5 sm:px-3 text-xs font-semibold text-ink hover:border-pine/50 transition-colors"
                 >
                   {dict.nav.language}
                 </Link>
@@ -260,11 +291,11 @@ export function SiteHeader({
                 type="button"
                 onClick={openDrawer}
                 aria-label={dict.nav.cart}
-                className="glare-btn relative inline-flex h-9 items-center gap-1.5 sm:gap-2 rounded-full bg-pine px-3 sm:px-4 text-xs font-bold text-white shadow-md shadow-pine/25 hover:bg-pine-dark"
+                className="glare-btn relative inline-flex h-11 sm:h-9 min-w-[44px] items-center justify-center gap-1.5 sm:gap-2 rounded-full bg-pine px-3 sm:px-4 text-xs font-bold text-white shadow-md shadow-pine/25 hover:bg-pine-dark"
               >
                 <svg
-                  width="15"
-                  height="15"
+                  width="16"
+                  height="16"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -292,14 +323,14 @@ export function SiteHeader({
               onClick={() => setMobileOpen((v) => !v)}
               aria-label={mobileOpen ? dict.nav.close : dict.nav.menu}
               aria-expanded={mobileOpen}
-              className="md:hidden inline-flex h-9 w-9 items-center justify-center rounded-full border border-line bg-surface/90 text-ink hover:border-pine/50 transition-all active:scale-95"
+              className="md:hidden inline-flex h-11 w-11 items-center justify-center rounded-full border border-line bg-surface/90 text-ink hover:border-pine/50 transition-all active:scale-95"
             >
               {mobileOpen ? (
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                   <path d="M18 6 6 18M6 6l12 12" strokeLinecap="round" />
                 </svg>
               ) : (
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                   <path d="M4 7h16M4 12h16M4 17h16" strokeLinecap="round" />
                 </svg>
               )}
@@ -309,7 +340,10 @@ export function SiteHeader({
 
         {/* Mobile Nav Drawer */}
         {mobileOpen && (
-          <nav className="md:hidden border-t border-line bg-surface/95 backdrop-blur-xl px-4 py-3.5 space-y-1.5 shadow-xl">
+          <nav
+            aria-label={dict.nav.menu}
+            className="md:hidden border-t border-line bg-surface/98 backdrop-blur-xl px-4 py-4 space-y-2 shadow-2xl"
+          >
             {navLinks.map((link) => {
               const active = isActive(link.href);
               return (
@@ -317,19 +351,29 @@ export function SiteHeader({
                   key={link.href}
                   href={link.href}
                   onClick={() => setMobileOpen(false)}
-                  className={`flex items-center justify-between rounded-2xl px-4 py-3 text-sm font-semibold transition-all ${
+                  className={`flex min-h-[48px] items-center justify-between rounded-2xl px-4 py-3 text-base font-bold transition-all active:scale-[0.99] ${
                     active
                       ? "bg-pine text-white shadow-md shadow-pine/20"
                       : "text-ink hover:bg-canvas-deep"
                   }`}
                 >
                   <span>{link.label}</span>
-                  <span aria-hidden="true" className="opacity-60">
+                  <span aria-hidden="true" className="opacity-65">
                     {locale === "ar" ? "←" : "→"}
                   </span>
                 </Link>
               );
             })}
+            <div className="pt-2 border-t border-line flex items-center justify-between gap-2 text-xs text-ink-muted px-1">
+              <Link
+                href={`/${locale}/returns`}
+                onClick={() => setMobileOpen(false)}
+                className="py-2 font-semibold hover:text-pine-text"
+              >
+                {dict.footer.returns}
+              </Link>
+              <span className="font-semibold text-ochre-dark">{dict.footer.payments}</span>
+            </div>
           </nav>
         )}
       </div>

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { isAdminAuthenticated } from "@/lib/admin-auth";
+import { guardAdminMutation, isAdminAuthenticated } from "@/lib/admin-auth";
 import { getOrderById, updateOrderAdmin } from "@/lib/orders";
 import { adminOrderPatchSchema } from "@/lib/validation";
 
@@ -18,9 +18,9 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/api/admin/order
 }
 
 export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/admin/orders/[id]">) {
-  if (!(await isAdminAuthenticated())) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const denied = await guardAdminMutation(request);
+  if (denied) return denied;
+
   const { id } = await ctx.params;
   const numId = Number(id);
   if (!Number.isInteger(numId) || numId <= 0) {

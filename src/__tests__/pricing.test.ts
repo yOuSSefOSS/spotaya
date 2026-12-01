@@ -22,6 +22,7 @@ const baseProducts: ProductWithVariants[] = [
     specs: [],
     seasons: ["core"],
     imageUrl: null,
+    galleryUrls: [],
     returnable: true,
     giftOnly: false,
     active: true,
@@ -50,6 +51,7 @@ const baseProducts: ProductWithVariants[] = [
     specs: [],
     seasons: ["core"],
     imageUrl: null,
+    galleryUrls: [],
     returnable: true,
     giftOnly: false,
     active: true,
@@ -77,6 +79,7 @@ const baseProducts: ProductWithVariants[] = [
     specs: [],
     seasons: ["core"],
     imageUrl: null,
+    galleryUrls: [],
     returnable: false,
     giftOnly: false,
     active: true,
@@ -104,6 +107,7 @@ const baseProducts: ProductWithVariants[] = [
     specs: [],
     seasons: ["core"],
     imageUrl: null,
+    galleryUrls: [],
     returnable: false,
     giftOnly: false,
     active: true,
@@ -131,6 +135,7 @@ const baseProducts: ProductWithVariants[] = [
     specs: [],
     seasons: ["core"],
     imageUrl: null,
+    galleryUrls: [],
     returnable: false,
     giftOnly: true,
     active: true,
@@ -248,7 +253,27 @@ describe("priceCart — automatic discount & COD WhatsApp boundary", () => {
     expect(priced.total).toBe(770);
   });
 
-  it("applies 10% auto-discount and requires COD WhatsApp strictly above EGP 700", () => {
+  it("applies 10% auto-discount at EGP 850 while keeping direct COD (codDirectMax = 850)", () => {
+    // 450 chair + 250 table + 150 game = exactly 850
+    const priced = priceCart(
+      {
+        items: [
+          { key: "p:1:101", kind: "product", productId: 1, variantId: 101, quantity: 1 },
+          { key: "p:2:201", kind: "product", productId: 2, variantId: 201, quantity: 1 },
+          { key: "p:3:301", kind: "product", productId: 3, variantId: 301, quantity: 1 },
+        ],
+      },
+      makeCtx(),
+    );
+
+    expect(priced.subtotal).toBe(850);
+    expect(priced.autoDiscount).toBe(85);
+    expect(priced.amountToAutoDiscount).toBe(0);
+    expect(priced.requiresWhatsappForCod).toBe(false);
+    expect(priced.total).toBe(835); // 850 - 85 + 70
+  });
+
+  it("applies 10% auto-discount and requires COD WhatsApp strictly above EGP 850", () => {
     // 2 × 450 = 900 -> 10% = 90 off -> 810 + 70 shipping = 880
     const priced = priceCart(
       {
@@ -392,6 +417,7 @@ describe("priceCart — bundle-gated free gifts & aggregate stock", () => {
     expect(priced.gifts[0].giftKind).toBe("free_game");
     expect(priced.gifts[0].productId).toBe(4);
     expect(priced.gifts[0].autoAssigned).toBe(false);
+    expect(priced.lines[0].components?.[0]?.slotLabelAr).toBe("كرسي 1");
   });
 
   it("unlocks BOTH free party game and free trunk organizer box for Squad Trunk Kit", () => {

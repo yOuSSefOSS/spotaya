@@ -215,6 +215,47 @@ export function SettingsManager({ initialSettings }: { initialSettings: StoreSet
         </div>
       </section>
 
+      {/* Analytics & Ad Pixels */}
+      <section className="surface-card rounded-3xl p-6 space-y-4">
+        <div>
+          <h2 className="text-xs font-extrabold uppercase tracking-[0.14em] text-ink-muted">
+            Analytics &amp; Ad Pixels (Optional)
+          </h2>
+          <p className="text-[11px] text-ink-muted mt-1">
+            Leave blank to disable or fall back to environment variables. Receipt <code>?token=</code> parameters are automatically redacted before sending page views.
+          </p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <label className="flex flex-col justify-between gap-1.5 text-xs font-bold text-ink">
+            <span>Meta Pixel ID</span>
+            <input
+              value={form.metaPixelId ?? ""}
+              onChange={(e) => setForm({ ...form, metaPixelId: e.target.value })}
+              placeholder="e.g. 123456789012345"
+              className={FIELD_CLS}
+            />
+          </label>
+          <label className="flex flex-col justify-between gap-1.5 text-xs font-bold text-ink">
+            <span>TikTok Pixel ID</span>
+            <input
+              value={form.tiktokPixelId ?? ""}
+              onChange={(e) => setForm({ ...form, tiktokPixelId: e.target.value })}
+              placeholder="e.g. CXXXXXXXXXXXXX"
+              className={FIELD_CLS}
+            />
+          </label>
+          <label className="flex flex-col justify-between gap-1.5 text-xs font-bold text-ink">
+            <span>GA4 Measurement ID</span>
+            <input
+              value={form.gaMeasurementId ?? ""}
+              onChange={(e) => setForm({ ...form, gaMeasurementId: e.target.value })}
+              placeholder="e.g. G-XXXXXXXXXX"
+              className={FIELD_CLS}
+            />
+          </label>
+        </div>
+      </section>
+
       <button
         type="submit"
         disabled={saving}

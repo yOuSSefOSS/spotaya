@@ -8,8 +8,8 @@ export default async function AdminBundlesPage() {
     redirect("/admin/login");
   }
   const [bundles, products] = await Promise.all([
-    getBundles({ activeOnly: false }),
-    getAllProductsWithVariants({ activeOnly: false, includeGiftOnly: true }),
+    getBundles({ activeOnly: false, fresh: true }),
+    getAllProductsWithVariants({ activeOnly: false, includeGiftOnly: true, fresh: true }),
   ]);
   return <BundlesManager initialBundles={bundles} products={products} />;
 }

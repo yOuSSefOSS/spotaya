@@ -2,13 +2,14 @@ import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { getDb } from "@/db";
 import { promoCodes } from "@/db/schema";
-import { isAdminAuthenticated } from "@/lib/admin-auth";
+import { guardAdminMutation } from "@/lib/admin-auth";
+import { sanitizeDbError } from "@/lib/db-errors";
 import { promoPatchSchema } from "@/lib/validation";
 
 export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/admin/promos/[id]">) {
-  if (!(await isAdminAuthenticated())) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const denied = await guardAdminMutation(request);
+  if (denied) return denied;
+
   const { id } = await ctx.params;
   const numId = Number(id);
   if (!Number.isInteger(numId) || numId <= 0) {
@@ -76,15 +77,18 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/admin/
 
     return NextResponse.json({ promo: updated });
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Could not update promo";
-    return NextResponse.json({ error: msg }, { status: 409 });
+    const { status, message } = sanitizeDbError(err, {
+      uniqueMessage: "A promo code with this code already exists.",
+      fallbackMessage: "Could not update promo code.",
+    });
+    return NextResponse.json({ error: message }, { status });
   }
 }
 
-export async function DELETE(_req: NextRequest, ctx: RouteContext<"/api/admin/promos/[id]">) {
-  if (!(await isAdminAuthenticated())) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export async function DELETE(request: NextRequest, ctx: RouteContext<"/api/admin/promos/[id]">) {
+  const denied = await guardAdminMutation(request);
+  if (denied) return denied;
+
   const { id } = await ctx.params;
   const numId = Number(id);
   if (!Number.isInteger(numId) || numId <= 0) {
@@ -92,10 +96,17 @@ export async function DELETE(_req: NextRequest, ctx: RouteContext<"/api/admin/pr
   }
 
   const db = await getDb();
-  const [deleted] = await db
-    .delete(promoCodes)
-    .where(eq(promoCodes.id, numId))
-    .returning({ id: promoCodes.id });
-  if (!deleted) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  return NextResponse.json({ ok: true });
+  try {
+    const [deleted] = await db
+      .delete(promoCodes)
+      .where(eq(promoCodes.id, numId))
+      .returning({ id: promoCodes.id });
+    if (!deleted) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return NextResponse.json({ ok: true });
+  } catch (err: unknown) {
+    const { status, message } = sanitizeDbError(err, {
+      fallbackMessage: "Could not delete promo code.",
+    });
+    return NextResponse.json({ error: message }, { status });
+  }
 }

@@ -101,7 +101,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen bg-canvas text-ink flex flex-col lg:flex-row">
       {/* Sidebar — sticky full-height on desktop so Appearance toggle & navigation stay accessible */}
-      <aside className="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-e border-line bg-surface flex flex-col lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto">
+      <aside className="no-print w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-e border-line bg-surface flex flex-col lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto">
         <div className="flex items-center justify-between px-5 py-4 border-b border-line">
           <Link href="/admin" className="flex items-center gap-2.5 group">
             <Image
@@ -168,7 +168,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
       {/* Main Content */}
       <div className="flex-1 min-w-0">
-        <div className="lg:hidden flex items-center justify-end gap-4 border-b border-line bg-surface px-4 py-2.5 text-xs">
+        <div className="no-print lg:hidden flex items-center justify-end gap-4 border-b border-line bg-surface px-4 py-2.5 text-xs">
           <Link href="/en" target="_blank" className="font-bold text-pine-text">
             Storefront ↗
           </Link>

@@ -3,8 +3,11 @@ import { SAFE_UPLOAD_FILENAME } from "@/lib/uploads";
 import {
   bundleInputSchema,
   bundlePatchSchema,
+  manualOrderSchema,
+  productInputSchema,
   productPatchSchema,
   promoInputSchema,
+  promoPatchSchema,
   storeSettingsSchema,
   variantPatchSchema,
 } from "@/lib/validation";
@@ -98,12 +101,116 @@ describe("URL, date, and upload filename safety", () => {
         endsAt: "2026-12-01T00:00:00Z",
       }).success,
     ).toBe(false);
+
+    expect(
+      promoPatchSchema.safeParse({
+        type: "percent",
+        value: 150,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      promoPatchSchema.safeParse({
+        startsAt: "2026-12-31T00:00:00Z",
+        endsAt: "2026-12-01T00:00:00Z",
+      }).success,
+    ).toBe(false);
   });
 
-  it("strictly validates upload filenames against path traversal", () => {
+  it("strictly validates upload filenames against path traversal and allows -thumb.webp", () => {
     expect(SAFE_UPLOAD_FILENAME.test("1795998761490-ff89278a7b04.webp")).toBe(true);
+    expect(SAFE_UPLOAD_FILENAME.test("1795998761490-ff89278a7b04-thumb.webp")).toBe(true);
     expect(SAFE_UPLOAD_FILENAME.test("../package.json")).toBe(false);
     expect(SAFE_UPLOAD_FILENAME.test("foo/bar.webp")).toBe(false);
     expect(SAFE_UPLOAD_FILENAME.test("123-abc.svg")).toBe(false);
+  });
+
+  it("validates galleryUrls, pixel IDs, and manualOrderSchema strictly", () => {
+    expect(
+      productInputSchema.safeParse({
+        slug: "test-chair",
+        name: "Test Chair",
+        category: "chairs",
+        price: 500,
+        galleryUrls: ["/api/uploads/123-abcdef.webp", "https://example.supabase.co/storage/v1/object/public/x.webp"],
+      }).success,
+    ).toBe(true);
+
+    expect(
+      productPatchSchema.safeParse({
+        galleryUrls: ["javascript:alert(1)"],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      storeSettingsSchema.safeParse({
+        whatsappNumber: "201000000000",
+        instapayHandle: "spotaya@instapay",
+        instapayAccountName: "spotaya",
+        instagramUrl: "",
+        tiktokUrl: "",
+        autoDiscountThreshold: 700,
+        autoDiscountPercent: 10,
+        codDirectMax: 850,
+        activeSeason: "winter",
+        announcementEn: "",
+        announcementAr: "",
+        returnWindowDays: 14,
+        freeGameEnabled: true,
+        trunkOrganizerEnabled: true,
+        metaPixelId: "1234567890",
+        tiktokPixelId: "CABCDEF123",
+        gaMeasurementId: "G-1234ABCD",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      storeSettingsSchema.safeParse({
+        whatsappNumber: "201000000000",
+        instapayHandle: "spotaya@instapay",
+        instapayAccountName: "spotaya",
+        instagramUrl: "",
+        tiktokUrl: "",
+        autoDiscountThreshold: 700,
+        autoDiscountPercent: 10,
+        codDirectMax: 850,
+        activeSeason: "winter",
+        announcementEn: "",
+        announcementAr: "",
+        returnWindowDays: 14,
+        freeGameEnabled: true,
+        trunkOrganizerEnabled: true,
+        metaPixelId: "123');alert(1)//",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      manualOrderSchema.safeParse({
+        items: [{ key: "p:1:1", kind: "product", productId: 1, variantId: 1, quantity: 1 }],
+        customerName: "Test Buyer",
+        phone: "01012345678",
+        governorateCode: "CAI",
+        city: "Maadi",
+        address: "12 Road 9, Maadi",
+        paymentMethod: "cod",
+        locale: "ar",
+        source: "instagram",
+        markConfirmed: true,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      manualOrderSchema.safeParse({
+        items: [{ key: "p:1:1", kind: "product", productId: 1, variantId: 1, quantity: 1 }],
+        customerName: "Test Buyer",
+        phone: "01012345678",
+        governorateCode: "CAI",
+        city: "Maadi",
+        address: "12 Road 9, Maadi",
+        paymentMethod: "cod",
+        locale: "ar",
+        source: "invalid_channel",
+      }).success,
+    ).toBe(false);
   });
 });

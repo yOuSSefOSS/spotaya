@@ -1,12 +1,29 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Magnetic } from "@/components/motion/Magnetic";
 import { BlurReveal } from "@/components/motion/ScrollReveal";
 import { ProductCard } from "@/components/ProductCard";
-import { isLocale } from "@/i18n/config";
+import { isLocale, type Locale } from "@/i18n/config";
 import { fmt, getDictionary } from "@/i18n";
 import { getAllProductsWithVariants } from "@/lib/catalog";
 import { formatMoney } from "@/lib/format";
+
+export async function generateMetadata(props: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await props.params;
+  const resolved: Locale = isLocale(locale) ? locale : "en";
+  const dict = getDictionary(resolved);
+  return {
+    title: dict.compare.title,
+    description: dict.compare.subtitle,
+    alternates: {
+      canonical: `/${resolved}/compare`,
+      languages: { en: "/en/compare", ar: "/ar/compare", "x-default": "/en/compare" },
+    },
+  };
+}
 
 export default async function ComparePage(props: PageProps<"/[locale]/compare">) {
   const { locale } = await props.params;
@@ -31,7 +48,7 @@ export default async function ComparePage(props: PageProps<"/[locale]/compare">)
   }
 
   return (
-    <div className="mx-auto max-w-5xl px-4 sm:px-6 py-10 sm:py-14 space-y-12">
+    <div className="mx-auto max-w-5xl px-4 sm:px-6 py-8 sm:py-14 space-y-10 sm:space-y-12">
       <div className="space-y-2 max-w-2xl">
         <p className="text-xs font-bold uppercase tracking-[0.18em] text-ochre-dark">
           {locale === "ar" ? "مقارنة سريعة" : "SIDE BY SIDE"}
@@ -43,7 +60,7 @@ export default async function ComparePage(props: PageProps<"/[locale]/compare">)
       </div>
 
       {/* Interactive Side-by-Side Chair Cards */}
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid gap-5 sm:gap-6 md:grid-cols-2">
         {chairs.map((chair, idx) => (
           <BlurReveal key={chair.id} delay={idx * 90} className="h-full">
             <div className="flex flex-col h-full gap-3">
@@ -63,43 +80,47 @@ export default async function ComparePage(props: PageProps<"/[locale]/compare">)
         <BlurReveal>
           <div className="surface-card overflow-hidden rounded-3xl">
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full text-xs sm:text-sm">
                 <thead>
                   <tr className="border-b border-line bg-canvas-deep/60">
-                    <th className="px-6 py-4 text-start text-xs font-bold uppercase tracking-wider text-ink-muted">
+                    <th className="px-4 sm:px-6 py-3.5 sm:py-4 text-start text-xs font-bold uppercase tracking-wider text-ink-muted">
                       {dict.compare.feature}
                     </th>
-                    <th className="px-6 py-4 text-start font-extrabold text-pine-text" dir="ltr">
+                    <th className="px-4 sm:px-6 py-3.5 sm:py-4 text-start font-extrabold text-pine-text">
                       <span className="inline-flex items-center gap-2">
                         <span className="h-2 w-2 rounded-full bg-pine-bright" />
-                        {everyday.name}
+                        <span dir="ltr">{everyday.name}</span>
                       </span>
                     </th>
-                    <th className="px-6 py-4 text-start font-extrabold text-ochre-dark" dir="ltr">
+                    <th className="px-4 sm:px-6 py-3.5 sm:py-4 text-start font-extrabold text-ochre-dark">
                       <span className="inline-flex items-center gap-2">
                         <span className="h-2 w-2 rounded-full bg-ochre" />
-                        {pro.name}
+                        <span dir="ltr">{pro.name}</span>
                       </span>
                     </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
                   <tr className="hover:bg-canvas-deep/40 transition-colors">
-                    <td className="px-6 py-4 font-semibold text-ink-muted">{dict.compare.price}</td>
-                    <td className="px-6 py-4 font-extrabold text-ink text-base">
+                    <td className="px-4 sm:px-6 py-3.5 sm:py-4 font-semibold text-ink-muted">{dict.compare.price}</td>
+                    <td className="px-4 sm:px-6 py-3.5 sm:py-4 font-extrabold text-ink text-sm sm:text-base">
                       {formatMoney(everyday.price, locale)}
                     </td>
-                    <td className="px-6 py-4 font-extrabold text-ink text-base">
+                    <td className="px-4 sm:px-6 py-3.5 sm:py-4 font-extrabold text-ink text-sm sm:text-base">
                       {formatMoney(pro.price, locale)}
                     </td>
                   </tr>
                   <tr className="hover:bg-canvas-deep/40 transition-colors">
-                    <td className="px-6 py-4 font-semibold text-ink-muted">{dict.compare.colorways}</td>
-                    <td className="px-6 py-4 text-ink" dir="ltr">
-                      {everyday.variants.filter((v) => v.active).map((v) => v.name).join(", ")}
+                    <td className="px-4 sm:px-6 py-3.5 sm:py-4 font-semibold text-ink-muted">{dict.compare.colorways}</td>
+                    <td className="px-4 sm:px-6 py-3.5 sm:py-4 text-ink">
+                      <span dir="ltr">
+                        {everyday.variants.filter((v) => v.active).map((v) => v.name).join(", ")}
+                      </span>
                     </td>
-                    <td className="px-6 py-4 text-ink" dir="ltr">
-                      {pro.variants.filter((v) => v.active).map((v) => v.name).join(", ")}
+                    <td className="px-4 sm:px-6 py-3.5 sm:py-4 text-ink">
+                      <span dir="ltr">
+                        {pro.variants.filter((v) => v.active).map((v) => v.name).join(", ")}
+                      </span>
                     </td>
                   </tr>
                   {specLabels.map((row) => {
@@ -107,13 +128,13 @@ export default async function ComparePage(props: PageProps<"/[locale]/compare">)
                     const prSpec = pro.specs.find((s) => s.labelEn === row.key);
                     return (
                       <tr key={row.key} className="hover:bg-canvas-deep/40 transition-colors">
-                        <td className="px-6 py-4 font-semibold text-ink-muted">
+                        <td className="px-4 sm:px-6 py-3.5 sm:py-4 font-semibold text-ink-muted">
                           {locale === "ar" ? row.labelAr : row.labelEn}
                         </td>
-                        <td className="px-6 py-4 text-ink">
+                        <td className="px-4 sm:px-6 py-3.5 sm:py-4 text-ink">
                           {evSpec ? (locale === "ar" && evSpec.valueAr ? evSpec.valueAr : evSpec.valueEn) : "—"}
                         </td>
-                        <td className="px-6 py-4 font-bold text-ink">
+                        <td className="px-4 sm:px-6 py-3.5 sm:py-4 font-bold text-ink">
                           {prSpec ? (locale === "ar" && prSpec.valueAr ? prSpec.valueAr : prSpec.valueEn) : "—"}
                         </td>
                       </tr>
@@ -123,13 +144,13 @@ export default async function ComparePage(props: PageProps<"/[locale]/compare">)
               </table>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line bg-canvas-deep/40 px-6 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line bg-canvas-deep/40 px-4 sm:px-6 py-4">
               <p className="text-xs text-ink-muted">{dict.compare.specsPending}</p>
               <div className="flex flex-wrap gap-2.5">
                 <Magnetic strength={0.2}>
                   <Link
                     href={`/${locale}/products/${everyday.slug}`}
-                    className="glare-btn rounded-full border border-pine/50 bg-surface px-5 py-2 text-xs font-bold text-pine-text hover:bg-pine hover:text-white"
+                    className="glare-btn inline-flex min-h-[44px] items-center rounded-full border border-pine/50 bg-surface px-5 py-2 text-xs font-bold text-pine-text hover:bg-pine hover:text-white"
                   >
                     {fmt(dict.compare.shop, { name: "Everyday" })}
                   </Link>
@@ -137,7 +158,7 @@ export default async function ComparePage(props: PageProps<"/[locale]/compare">)
                 <Magnetic strength={0.2}>
                   <Link
                     href={`/${locale}/products/${pro.slug}`}
-                    className="glare-btn rounded-full bg-ochre px-5 py-2 text-xs font-extrabold text-[#0b130f] shadow-md shadow-ochre/20 hover:bg-ochre-hover"
+                    className="glare-btn inline-flex min-h-[44px] items-center rounded-full bg-ochre px-5 py-2 text-xs font-extrabold text-[#0b130f] shadow-md shadow-ochre/20 hover:bg-ochre-hover"
                   >
                     {fmt(dict.compare.shop, { name: "Pro" })}
                   </Link>

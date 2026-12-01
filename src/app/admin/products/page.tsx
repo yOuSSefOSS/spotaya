@@ -7,6 +7,10 @@ export default async function AdminProductsPage() {
   if (!(await isAdminAuthenticated())) {
     redirect("/admin/login");
   }
-  const products = await getAllProductsWithVariants({ activeOnly: false, includeGiftOnly: true });
+  const products = await getAllProductsWithVariants({
+    activeOnly: false,
+    includeGiftOnly: true,
+    fresh: true,
+  });
   return <ProductsManager initialProducts={products} />;
 }

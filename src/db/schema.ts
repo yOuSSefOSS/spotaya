@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -55,6 +57,8 @@ export const products = pgTable(
     specs: jsonb("specs").$type<SpecRow[]>().notNull().default([]),
     seasons: jsonb("seasons").$type<Season[]>().notNull().default(["core"]),
     imageUrl: text("image_url"),
+    /** Optional additional product gallery photos (shown in swipeable PDP gallery). */
+    galleryUrls: jsonb("gallery_urls").$type<string[]>().notNull().default([]),
     /** Returns are accepted for chairs and tables only (client decision). */
     returnable: boolean("returnable").notNull().default(false),
     /** Gift-only items (e.g. trunk organizer) are never sold, only given away. */
@@ -87,7 +91,10 @@ export const productVariants = pgTable(
     active: boolean("active").notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),
   },
-  (t) => [index("variants_product_idx").on(t.productId)],
+  (t) => [
+    index("variants_product_idx").on(t.productId),
+    check("variants_stock_non_negative", sql`${t.stock} >= 0`),
+  ],
 );
 
 export const bundles = pgTable(
@@ -130,7 +137,10 @@ export const promoCodes = pgTable(
     active: boolean("active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("promo_code_idx").on(t.code)],
+  (t) => [
+    uniqueIndex("promo_code_idx").on(t.code),
+    check("promo_used_count_non_negative", sql`${t.usedCount} >= 0`),
+  ],
 );
 
 export const governorates = pgTable(
@@ -167,6 +177,9 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number];
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 export type PaymentMethod = "cod" | "instapay";
 
+export const ORDER_SOURCES = ["web", "instagram", "whatsapp", "phone", "manual"] as const;
+export type OrderSource = (typeof ORDER_SOURCES)[number];
+
 export const orders = pgTable(
   "orders",
   {
@@ -174,6 +187,8 @@ export const orders = pgTable(
     number: text("number").notNull(),
     /** Random secret used in the confirmation link so guests can view their order. */
     accessToken: text("access_token").notNull(),
+    /** Optional client idempotency key to prevent duplicate checkout submissions. */
+    idempotencyKey: text("idempotency_key"),
     status: text("status").$type<OrderStatus>().notNull(),
     paymentMethod: text("payment_method").$type<PaymentMethod>().notNull(),
     paymentStatus: text("payment_status").$type<PaymentStatus>().notNull().default("unpaid"),
@@ -190,18 +205,30 @@ export const orders = pgTable(
     locale: text("locale").notNull().default("en"),
     subtotal: integer("subtotal").notNull(),
     autoDiscount: integer("auto_discount").notNull().default(0),
+    /** Historical setting snapshots so later setting changes never rewrite old receipts. */
+    autoDiscountPercentSnapshot: integer("auto_discount_percent_snapshot").notNull().default(10),
+    autoDiscountThresholdSnapshot: integer("auto_discount_threshold_snapshot").notNull().default(700),
+    codDirectMaxSnapshot: integer("cod_direct_max_snapshot").notNull().default(850),
     promoCode: text("promo_code"),
     promoDiscount: integer("promo_discount").notNull().default(0),
     shippingFee: integer("shipping_fee").notNull(),
     total: integer("total").notNull(),
     depositAmount: integer("deposit_amount"),
     instapayReference: text("instapay_reference"),
+    courierName: text("courier_name"),
+    trackingNumber: text("tracking_number"),
+    source: text("source").$type<OrderSource>().notNull().default("web"),
+    utmSource: text("utm_source"),
+    utmMedium: text("utm_medium"),
+    utmCampaign: text("utm_campaign"),
     adminNotes: text("admin_notes"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("orders_number_idx").on(t.number),
+    uniqueIndex("orders_idempotency_idx").on(t.idempotencyKey),
+    index("orders_phone_idx").on(t.phone),
     index("orders_status_idx").on(t.status),
     index("orders_created_idx").on(t.createdAt),
   ],
@@ -209,6 +236,7 @@ export const orders = pgTable(
 
 export type OrderItemComponent = {
   slotLabel: string;
+  slotLabelAr?: string;
   productId: number;
   productName: string;
   variantId: number;
@@ -254,6 +282,9 @@ export type StoreSettings = {
   returnWindowDays: number;
   freeGameEnabled: boolean;
   trunkOrganizerEnabled: boolean;
+  metaPixelId?: string;
+  tiktokPixelId?: string;
+  gaMeasurementId?: string;
 };
 
 export const settings = pgTable("settings", {

@@ -1,15 +1,14 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { GooeyCategoryTabs } from "@/components/motion/GooeyCategoryTabs";
 import { Magnetic } from "@/components/motion/Magnetic";
-import { BlurReveal } from "@/components/motion/ScrollReveal";
-import { ProductCard } from "@/components/ProductCard";
+import { ShopClient } from "@/components/ShopClient";
 import type { Category } from "@/db/schema";
-import { isLocale } from "@/i18n/config";
+import { isLocale, type Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n";
 import { getAllProductsWithVariants } from "@/lib/catalog";
 
-const CATEGORIES: Array<"all" | Exclude<Category, "accessories">> = [
+const BASE_CATEGORIES: Array<"all" | Category> = [
   "all",
   "chairs",
   "tables",
@@ -17,15 +16,25 @@ const CATEGORIES: Array<"all" | Exclude<Category, "accessories">> = [
   "games",
 ];
 
+export async function generateMetadata(props: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await props.params;
+  const resolved: Locale = isLocale(locale) ? locale : "en";
+  const dict = getDictionary(resolved);
+  return {
+    title: dict.shop.title,
+    description: dict.shop.subtitle,
+    alternates: {
+      canonical: `/${resolved}/shop`,
+      languages: { en: "/en/shop", ar: "/ar/shop", "x-default": "/en/shop" },
+    },
+  };
+}
+
 export default async function ShopPage(props: PageProps<"/[locale]/shop">) {
   const { locale } = await props.params;
   if (!isLocale(locale)) notFound();
-
-  const sp = await props.searchParams;
-  const rawCategory = typeof sp.category === "string" ? sp.category : "all";
-  const selectedCategory = (CATEGORIES as readonly string[]).includes(rawCategory)
-    ? rawCategory
-    : "all";
 
   const dict = getDictionary(locale);
   const allProducts = await getAllProductsWithVariants({
@@ -33,12 +42,23 @@ export default async function ShopPage(props: PageProps<"/[locale]/shop">) {
     includeGiftOnly: false,
   });
 
+  const hasAccessories = allProducts.some((p) => p.category === "accessories");
+  const categories: Array<"all" | Category> = hasAccessories
+    ? [...BASE_CATEGORIES, "accessories"]
+    : BASE_CATEGORIES;
+
+  const sp = await props.searchParams;
+  const rawCategory = typeof sp.category === "string" ? sp.category : "all";
+  const selectedCategory = (categories as readonly string[]).includes(rawCategory)
+    ? rawCategory
+    : "all";
+
   const filtered =
     selectedCategory === "all"
       ? allProducts
       : allProducts.filter((p) => p.category === selectedCategory);
 
-  const tabs = CATEGORIES.map((cat) => ({
+  const tabs = categories.map((cat) => ({
     id: cat,
     label: dict.categories[cat],
     href: cat === "all" ? `/${locale}/shop` : `/${locale}/shop?category=${cat}`,
@@ -46,9 +66,9 @@ export default async function ShopPage(props: PageProps<"/[locale]/shop">) {
   }));
 
   return (
-    <div className="mx-auto max-w-6xl px-4 sm:px-6 py-10 sm:py-14 space-y-9">
+    <div className="mx-auto max-w-6xl px-4 sm:px-6 py-8 sm:py-14 space-y-7 sm:space-y-9">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div className="space-y-2">
+        <div className="space-y-1.5">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-pine-text">
             {locale === "ar" ? "تشكيلة الشنطة" : "TRUNK COLLECTION"}
           </p>
@@ -60,7 +80,7 @@ export default async function ShopPage(props: PageProps<"/[locale]/shop">) {
         <Magnetic strength={0.2}>
           <Link
             href={`/${locale}/compare`}
-            className="inline-flex items-center gap-2 self-start sm:self-auto rounded-full border border-pine/40 bg-surface px-5 py-2.5 text-xs font-bold text-pine-text hover:bg-pine hover:text-white hover:border-pine transition-all shadow-xs"
+            className="inline-flex min-h-[44px] items-center gap-2 self-start sm:self-auto rounded-full border border-pine/40 bg-surface px-5 py-2.5 text-xs font-bold text-pine-text hover:bg-pine hover:text-white hover:border-pine transition-all shadow-xs"
           >
             <span>{dict.home.compareCta}</span>
             <span aria-hidden="true">{locale === "ar" ? "←" : "→"}</span>
@@ -68,27 +88,12 @@ export default async function ShopPage(props: PageProps<"/[locale]/shop">) {
         </Magnetic>
       </div>
 
-      {/* Sliding Pill Category Filter */}
-      <GooeyCategoryTabs
+      <ShopClient
+        products={filtered}
         tabs={tabs}
-        activeId={selectedCategory}
-        ariaLabel={locale === "ar" ? "الأقسام" : "Categories"}
+        selectedCategory={selectedCategory}
+        locale={locale}
       />
-
-      {/* Products Grid */}
-      {filtered.length === 0 ? (
-        <div className="surface-card rounded-3xl p-12 text-center text-ink-muted">
-          {dict.shop.empty}
-        </div>
-      ) : (
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {filtered.map((product, idx) => (
-            <BlurReveal key={product.id} delay={Math.min(idx * 55, 330)} className="h-full">
-              <ProductCard product={product} locale={locale} />
-            </BlurReveal>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

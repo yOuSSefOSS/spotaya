@@ -2,7 +2,8 @@ import { desc } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { promoCodes } from "@/db/schema";
-import { isAdminAuthenticated } from "@/lib/admin-auth";
+import { guardAdminMutation, isAdminAuthenticated } from "@/lib/admin-auth";
+import { sanitizeDbError } from "@/lib/db-errors";
 import { promoInputSchema } from "@/lib/validation";
 
 export async function GET() {
@@ -15,9 +16,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  if (!(await isAdminAuthenticated())) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const denied = await guardAdminMutation(request);
+  if (denied) return denied;
 
   let body: unknown;
   try {
@@ -48,7 +48,10 @@ export async function POST(request: Request) {
       .returning();
     return NextResponse.json({ promo: created }, { status: 201 });
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Could not create promo code";
-    return NextResponse.json({ error: msg }, { status: 409 });
+    const { status, message } = sanitizeDbError(err, {
+      uniqueMessage: "A promo code with this code already exists.",
+      fallbackMessage: "Could not create promo code.",
+    });
+    return NextResponse.json({ error: message }, { status });
   }
 }

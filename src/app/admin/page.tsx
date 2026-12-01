@@ -3,33 +3,63 @@ import { redirect } from "next/navigation";
 import { SpotlightCard } from "@/components/motion/SpotlightCard";
 import { isAdminAuthenticated } from "@/lib/admin-auth";
 import { getAllProductsWithVariants, getStoreSettings } from "@/lib/catalog";
-import { formatDate, formatMoney } from "@/lib/format";
-import { listOrders } from "@/lib/orders";
+import { cairoDateBoundaryToIso, formatDate, formatMoney, toCairoDateInput } from "@/lib/format";
+import { getOrderKpis, listOrders } from "@/lib/orders";
 
-export default async function AdminOverviewPage() {
+type DateRangeKey = "today" | "7d" | "30d" | "all";
+
+const RANGES: Array<{ key: DateRangeKey; label: string }> = [
+  { key: "today", label: "Today" },
+  { key: "7d", label: "Last 7 days" },
+  { key: "30d", label: "Last 30 days" },
+  { key: "all", label: "All time" },
+];
+
+function computeFromDate(range: DateRangeKey): Date | undefined {
+  const now = new Date();
+  if (range === "today") {
+    const cairoToday = toCairoDateInput(now);
+    const startIso = cairoToday ? cairoDateBoundaryToIso(cairoToday, "start") : null;
+    return startIso ? new Date(startIso) : new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  }
+  if (range === "7d") {
+    return new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+  }
+  if (range === "30d") {
+    return new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  }
+  return undefined;
+}
+
+export default async function AdminOverviewPage(props: PageProps<"/admin">) {
   if (!(await isAdminAuthenticated())) {
     redirect("/admin/login");
   }
 
-  const [orders, products, settings] = await Promise.all([
-    listOrders(),
-    getAllProductsWithVariants({ activeOnly: false, includeGiftOnly: true }),
-    getStoreSettings(),
+  const sp = await props.searchParams;
+  const rawRange = typeof sp.range === "string" ? sp.range : "all";
+  const range: DateRangeKey = (["today", "7d", "30d", "all"] as const).includes(
+    rawRange as DateRangeKey,
+  )
+    ? (rawRange as DateRangeKey)
+    : "all";
+  const from = computeFromDate(range);
+
+  const [kpis, recentOrders, products, settings] = await Promise.all([
+    getOrderKpis({ from }),
+    listOrders({ limit: 8, from }),
+    getAllProductsWithVariants({ activeOnly: false, includeGiftOnly: true, fresh: true }),
+    getStoreSettings(undefined, { fresh: true }),
   ]);
 
-  const pendingWhatsapp = orders.filter((o) => o.status === "pending_whatsapp").length;
-  const awaitingInstapay = orders.filter((o) => o.status === "awaiting_payment").length;
-  const activeRevenue = orders
-    .filter((o) => o.status !== "cancelled" && o.status !== "returned")
-    .reduce((sum, o) => sum + o.total, 0);
-
-  const lowStock = products.flatMap((p) =>
-    p.variants
-      .filter((v) => v.active && v.stock <= 5)
-      .map((v) => ({ productName: p.name, variantName: v.name, stock: v.stock, id: v.id })),
-  );
-
-  const recentOrders = orders.slice(0, 8);
+  // Exclude inactive products from low-stock alerts
+  const lowStock = products
+    .filter((p) => p.active)
+    .flatMap((p) =>
+      p.variants
+        .filter((v) => v.active && v.stock <= 5)
+        .map((v) => ({ productName: p.name, variantName: v.name, stock: v.stock, id: v.id })),
+    );
 
   return (
     <div className="space-y-8">
@@ -39,22 +69,52 @@ export default async function AdminOverviewPage() {
             Store Overview
           </h1>
           <p className="text-sm text-ink-muted mt-0.5">
-            Active season: <strong className="uppercase text-pine-text">{settings.activeSeason}</strong> · Auto-discount: {settings.autoDiscountPercent}% over EGP {settings.autoDiscountThreshold}
+            Active season: <strong className="uppercase text-pine-text">{settings.activeSeason}</strong>{" "}
+            · Auto-discount: {settings.autoDiscountPercent}% over EGP {settings.autoDiscountThreshold}{" "}
+            · Direct COD max: EGP {settings.codDirectMax}
           </p>
         </div>
-        <Link
-          href="/api/admin/orders/export"
-          className="glare-btn rounded-full bg-pine px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-pine/20 hover:bg-pine-dark"
-        >
-          Export Orders CSV
-        </Link>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/admin/orders/new"
+            className="glare-btn rounded-full bg-ochre px-5 py-2.5 text-xs font-extrabold text-[#0b130f] shadow-md shadow-ochre/20 hover:bg-ochre-hover"
+          >
+            + Manual Order
+          </Link>
+          <a
+            href="/api/admin/orders/export"
+            download="spotaya-orders.csv"
+            className="glare-btn rounded-full bg-pine px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-pine/20 hover:bg-pine-dark"
+          >
+            Export Orders CSV
+          </a>
+        </div>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Date-Range KPI Filter Pills */}
+      <div className="flex flex-wrap items-center gap-2">
+        {RANGES.map((r) => (
+          <Link
+            key={r.key}
+            href={r.key === "all" ? "/admin" : `/admin?range=${r.key}`}
+            className={`rounded-full px-4 py-1.5 text-xs font-bold transition-colors ${
+              range === r.key
+                ? "bg-pine text-white shadow-sm shadow-pine/25"
+                : "border border-line bg-surface text-ink-muted hover:text-ink"
+            }`}
+          >
+            {r.label}
+          </Link>
+        ))}
+      </div>
+
+      {/* KPI Cards (computed directly via SQL aggregates) */}
+      <div className="grid gap-4 grid-cols-2 lg:grid-cols-3">
         <SpotlightCard className="rounded-3xl p-5">
           <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">Total Orders</p>
-          <p className="text-3xl font-extrabold text-ink mt-1.5">{orders.length}</p>
+          <p className="text-3xl font-extrabold text-ink mt-1.5">{kpis.totalOrders}</p>
+          <p className="text-[11px] text-ink-muted mt-1">{kpis.deliveredOrders} delivered</p>
         </SpotlightCard>
 
         <Link href="/admin/orders?status=pending_whatsapp" className="block">
@@ -62,7 +122,8 @@ export default async function AdminOverviewPage() {
             <p className="text-xs font-bold uppercase tracking-wider text-ochre-dark">
               Pending WhatsApp
             </p>
-            <p className="text-3xl font-extrabold text-ink mt-1.5">{pendingWhatsapp}</p>
+            <p className="text-3xl font-extrabold text-ink mt-1.5">{kpis.pendingWhatsapp}</p>
+            <p className="text-[11px] text-ink-muted mt-1">COD &gt; EGP {settings.codDirectMax}</p>
           </SpotlightCard>
         </Link>
 
@@ -71,7 +132,8 @@ export default async function AdminOverviewPage() {
             <p className="text-xs font-bold uppercase tracking-wider text-pine-text">
               Awaiting InstaPay
             </p>
-            <p className="text-3xl font-extrabold text-ink mt-1.5">{awaitingInstapay}</p>
+            <p className="text-3xl font-extrabold text-ink mt-1.5">{kpis.awaitingInstapay}</p>
+            <p className="text-[11px] text-ink-muted mt-1">Verify screenshot</p>
           </SpotlightCard>
         </Link>
 
@@ -79,7 +141,28 @@ export default async function AdminOverviewPage() {
           <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
             Active Revenue
           </p>
-          <p className="text-3xl font-extrabold text-ink mt-1.5">{formatMoney(activeRevenue, "en")}</p>
+          <p className="text-2xl sm:text-3xl font-extrabold text-ink mt-1.5">
+            {formatMoney(kpis.activeRevenue, "en")}
+          </p>
+          <p className="text-[11px] text-ink-muted mt-1">Excludes cancelled & returned</p>
+        </SpotlightCard>
+
+        <SpotlightCard accent="emerald" className="rounded-3xl p-5">
+          <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
+            Average Order Value
+          </p>
+          <p className="text-2xl sm:text-3xl font-extrabold text-ink mt-1.5">
+            {formatMoney(kpis.averageOrderValue, "en")}
+          </p>
+          <p className="text-[11px] text-ink-muted mt-1">{kpis.activeOrdersCount} active orders</p>
+        </SpotlightCard>
+
+        <SpotlightCard className="rounded-3xl p-5">
+          <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
+            Low Stock Alerts
+          </p>
+          <p className="text-3xl font-extrabold text-ink mt-1.5">{lowStock.length}</p>
+          <p className="text-[11px] text-ink-muted mt-1">Active variants ≤ 5 units</p>
         </SpotlightCard>
       </div>
 
@@ -116,7 +199,7 @@ export default async function AdminOverviewPage() {
 
         {recentOrders.length === 0 ? (
           <div className="p-10 text-center text-sm text-ink-muted">
-            No orders yet. Once customers check out, they&apos;ll appear here.
+            No orders in this range yet.
           </div>
         ) : (
           <div className="overflow-x-auto">

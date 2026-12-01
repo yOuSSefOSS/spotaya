@@ -1,28 +1,126 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ProductDetailClient } from "@/components/ProductDetailClient";
-import { isLocale } from "@/i18n/config";
+import { isLocale, type Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n";
-import { getProductBySlug, getStoreSettings } from "@/lib/catalog";
+import { getBundles, getProductBySlug, getStoreSettings } from "@/lib/catalog";
+import { formatMoney } from "@/lib/format";
+import { getSiteUrl } from "@/lib/site";
+
+export async function generateMetadata(props: {
+  params: Promise<{ locale: string; slug: string }>;
+}): Promise<Metadata> {
+  const { locale, slug } = await props.params;
+  const resolved: Locale = isLocale(locale) ? locale : "en";
+  const product = await getProductBySlug(slug, { activeOnly: true });
+  if (!product) {
+    return { title: "Product not found" };
+  }
+
+  const description =
+    (resolved === "ar" ? product.taglineAr || product.descriptionAr : product.taglineEn || product.descriptionEn) ||
+    `${product.name} — ${formatMoney(product.price, resolved)}`;
+
+  return {
+    title: `${product.name} — ${formatMoney(product.price, resolved)}`,
+    description,
+    alternates: {
+      canonical: `/${resolved}/products/${product.slug}`,
+      languages: {
+        en: `/en/products/${product.slug}`,
+        ar: `/ar/products/${product.slug}`,
+        "x-default": `/en/products/${product.slug}`,
+      },
+    },
+    openGraph: {
+      title: `${product.name} — ${formatMoney(product.price, resolved)}`,
+      description,
+      url: `/${resolved}/products/${product.slug}`,
+      ...(product.imageUrl ? { images: [{ url: product.imageUrl, alt: product.name }] } : {}),
+    },
+  };
+}
 
 export default async function ProductPage(props: PageProps<"/[locale]/products/[slug]">) {
   const { locale, slug } = await props.params;
   if (!isLocale(locale)) notFound();
 
-  const [product, settings] = await Promise.all([
+  const [product, settings, activeBundles] = await Promise.all([
     getProductBySlug(slug, { activeOnly: true }),
     getStoreSettings(),
+    getBundles({ activeOnly: true }),
   ]);
 
   if (!product) notFound();
 
   const dict = getDictionary(locale);
 
+  // Dynamic DB lookup for matching upsell bundle (no hardcoded slugs!)
+  const matchingBundles = activeBundles.filter((b) =>
+    b.slots.some((slot) => slot.productIds.includes(product.id)),
+  );
+  const upsellRow =
+    matchingBundles.find((b) => b.unlocksTrunkOrganizer) ?? matchingBundles[0] ?? null;
+  const organizerRow = activeBundles.find((b) => b.unlocksTrunkOrganizer) ?? activeBundles[0] ?? null;
+
+  const upsellBundle = upsellRow
+    ? {
+        slug: upsellRow.slug,
+        name: upsellRow.name,
+        price: upsellRow.price,
+        unlocksTrunkOrganizer: upsellRow.unlocksTrunkOrganizer,
+      }
+    : null;
+  const organizerBundle = organizerRow
+    ? {
+        slug: organizerRow.slug,
+        name: organizerRow.name,
+        price: organizerRow.price,
+        unlocksTrunkOrganizer: organizerRow.unlocksTrunkOrganizer,
+      }
+    : null;
+
+  const siteUrl = getSiteUrl();
+  const hasStock = product.variants.some((v) => v.active && v.stock > 0);
+  const productJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: product.name,
+    description:
+      (locale === "ar" ? product.descriptionAr || product.taglineAr : product.descriptionEn || product.taglineEn) ||
+      product.name,
+    sku: product.variants[0]?.sku ?? product.slug,
+    brand: { "@type": "Brand", name: "spotaya" },
+    ...(product.imageUrl
+      ? {
+          image: product.imageUrl.startsWith("http")
+            ? product.imageUrl
+            : `${siteUrl}${product.imageUrl}`,
+        }
+      : {}),
+    offers: {
+      "@type": "Offer",
+      url: `${siteUrl}/${locale}/products/${product.slug}`,
+      priceCurrency: "EGP",
+      price: product.price,
+      availability: hasStock ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+      itemCondition: "https://schema.org/NewCondition",
+    },
+  };
+
   return (
-    <div className="mx-auto max-w-6xl px-4 sm:px-6 py-8 sm:py-12 space-y-6">
+    <div className="mx-auto max-w-6xl px-4 sm:px-6 py-6 sm:py-12 space-y-6">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(productJsonLd).replace(/</g, "\\u003c"),
+        }}
+      />
+
       <Link
         href={`/${locale}/shop`}
-        className="group inline-flex items-center gap-2 rounded-full border border-line bg-surface px-4 py-1.5 text-xs font-bold text-ink-muted hover:border-pine/50 hover:text-pine-text transition-all"
+        className="group inline-flex min-h-[44px] items-center gap-2 rounded-full border border-line bg-surface px-4 py-1.5 text-xs font-bold text-ink-muted hover:border-pine/50 hover:text-pine-text transition-all"
       >
         <span
           aria-hidden="true"
@@ -33,7 +131,13 @@ export default async function ProductPage(props: PageProps<"/[locale]/products/[
         <span>{dict.common.backToShop}</span>
       </Link>
 
-      <ProductDetailClient product={product} locale={locale} settings={settings} />
+      <ProductDetailClient
+        product={product}
+        locale={locale}
+        settings={settings}
+        upsellBundle={upsellBundle}
+        organizerBundle={organizerBundle}
+      />
     </div>
   );
 }
