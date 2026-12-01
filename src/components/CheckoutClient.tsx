@@ -88,7 +88,9 @@ export function CheckoutClient({
   const [city, setCity] = useState("");
   const [address, setAddress] = useState("");
   const [notes, setNotes] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cod");
+  const defaultPaymentMethod: PaymentMethod =
+    settings.codEnabled !== false ? "cod" : "instapay";
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(defaultPaymentMethod);
   const [promoInput, setPromoInput] = useState("");
   const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
   const [draftRestored, setDraftRestored] = useState(false);
@@ -126,13 +128,16 @@ export function CheckoutClient({
       if (draft.city) setCity(draft.city);
       if (draft.address) setAddress(draft.address);
       if (draft.notes) setNotes(draft.notes);
-      if (draft.paymentMethod === "cod" || draft.paymentMethod === "instapay") {
+      if (
+        (draft.paymentMethod === "cod" && settings.codEnabled !== false) ||
+        (draft.paymentMethod === "instapay" && settings.instapayEnabled !== false)
+      ) {
         setPaymentMethod(draft.paymentMethod);
       }
       setDraftRestored(true);
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [governorates]);
+  }, [governorates, settings.codEnabled, settings.instapayEnabled]);
 
   // Persist checkout form inputs into sessionStorage
   useEffect(() => {
@@ -236,7 +241,9 @@ export function CheckoutClient({
     if (altPhone.trim() && !normalizeEgyptianMobile(altPhone)) {
       errs.altPhone = dict.checkout.errors.phone;
     }
-    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    if (settings.checkoutRequireEmail && !email.trim()) {
+      errs.email = dict.checkout.errors.required;
+    } else if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       errs.email = dict.checkout.errors.email;
     }
     if (!govCode) errs.governorateCode = dict.checkout.errors.required;
@@ -311,6 +318,10 @@ export function CheckoutClient({
           setFormError(dict.checkout.errors.governorate);
         } else if (data.error === "invalid_phone") {
           setFieldErrors((prev) => ({ ...prev, phone: dict.checkout.errors.phone }));
+        } else if (data.error === "payment_method_disabled") {
+          setFormError(dict.checkout.errors.paymentDisabled);
+        } else if (data.error === "email_required") {
+          setFieldErrors((prev) => ({ ...prev, email: dict.checkout.errors.required }));
         } else if (data.error === "idempotency_conflict") {
           idempotencyRef.current = { sig: "", key: "" };
           setFormError(dict.checkout.errors.generic);
@@ -341,7 +352,18 @@ export function CheckoutClient({
         : "border-line focus:border-pine focus:ring-pine/20"
     }`;
 
-  const renderSummaryDetails = () => (
+  const surpriseEnabled = settings.surpriseMeGiftEnabled !== false;
+  const chosenExplicitGame =
+    freeGameProductId !== null
+      ? priced?.availableFreeGames.find((g) => g.productId === freeGameProductId) ?? null
+      : null;
+  const selectGameValue =
+    chosenExplicitGame?.productId ??
+    (surpriseEnabled ? "" : (priced?.selectedFreeGameId ?? priced?.availableFreeGames[0]?.productId ?? ""));
+  const checkoutBanner =
+    (locale === "ar" ? settings.checkoutBannerAr : settings.checkoutBannerEn)?.trim() || "";
+
+  const renderSummaryDetails = (idPrefix: "mobile" | "desktop") => (
     <div className="space-y-4">
       <ul className="divide-y divide-line text-sm">
         {(priced?.lines ?? []).map((line) => (
@@ -360,7 +382,7 @@ export function CheckoutClient({
                 {line.components
                   .map(
                     (c) =>
-                      `${locale === "ar" && c.slotLabelAr ? c.slotLabelAr : c.slotLabel}: ${c.variantName}`,
+                      `${locale === "ar" && c.slotLabelAr ? c.slotLabelAr : c.slotLabel}: ${c.productName} (${c.variantName})`,
                   )
                   .join(" · ")}
               </p>
@@ -368,35 +390,54 @@ export function CheckoutClient({
           </li>
         ))}
 
-        {(priced?.gifts ?? []).map((gift) => (
-          <li key={gift.giftKind} className="py-3 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="rounded-full bg-ochre/20 px-2 py-0.5 text-[10px] font-extrabold text-ochre-dark shrink-0">
-                {dict.common.free}
+        {(priced?.gifts ?? []).map((gift) => {
+          const isSurpriseGame =
+            gift.giftKind === "free_game" &&
+            surpriseEnabled &&
+            !chosenExplicitGame;
+          const giftLabel = isSurpriseGame
+            ? dict.gifts.surpriseGiftLabel
+            : gift.giftKind === "free_game" && chosenExplicitGame
+              ? chosenExplicitGame.name
+              : gift.name;
+          return (
+            <li key={gift.giftKind} className="py-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="rounded-full bg-ochre/20 px-2 py-0.5 text-[10px] font-extrabold text-ochre-dark shrink-0">
+                  {dict.gifts.freeBadge}
+                </span>
+                <span
+                  className="font-bold text-pine-text truncate"
+                  dir={isSurpriseGame ? undefined : "ltr"}
+                >
+                  {giftLabel}
+                </span>
+              </div>
+              <span className="text-xs text-ink-muted line-through shrink-0">
+                {formatMoney(
+                  gift.giftKind === "free_game" && chosenExplicitGame
+                    ? chosenExplicitGame.price
+                    : gift.worth,
+                  locale,
+                )}
               </span>
-              <span className="font-bold text-pine-text truncate" dir="ltr">
-                {gift.name}
-              </span>
-            </div>
-            <span className="text-xs text-ink-muted line-through shrink-0">
-              {formatMoney(gift.worth, locale)}
-            </span>
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ul>
 
       {priced?.freeGameUnlocked && priced.availableFreeGames.length > 0 && (
         <div className="rounded-2xl bg-pine/10 border border-pine/25 p-3.5 space-y-1.5">
-          <label htmlFor="checkoutFreeGame" className="block text-xs font-bold text-pine-text">
+          <label htmlFor={`checkoutFreeGame-${idPrefix}`} className="block text-xs font-bold text-pine-text">
             {dict.gifts.chooseGame}
           </label>
           <select
-            id="checkoutFreeGame"
-            value={freeGameProductId ?? ""}
+            id={`checkoutFreeGame-${idPrefix}`}
+            value={selectGameValue}
             onChange={(e) => selectFreeGame(e.target.value ? Number(e.target.value) : null)}
             className="w-full min-h-[42px] rounded-xl border border-line bg-surface px-3 py-2 text-base sm:text-xs font-semibold text-ink"
           >
-            <option value="">{dict.gifts.teamPick}</option>
+            {surpriseEnabled && <option value="">{dict.gifts.teamPick}</option>}
             {priced.availableFreeGames.map((g) => (
               <option key={g.productId} value={g.productId}>
                 {g.name}
@@ -407,57 +448,59 @@ export function CheckoutClient({
       )}
 
       {/* Inline promo code box */}
-      <div className="space-y-1.5">
-        <div className="flex gap-2">
-          <input
-            type="text"
-            value={displayedPromo}
-            onChange={(e) => {
-              if (promoCode) removePromo();
-              setPromoInput(e.target.value.toUpperCase());
-            }}
-            placeholder={dict.cart.promoPlaceholder}
-            className="flex-1 min-h-[44px] rounded-xl border border-line bg-canvas px-3 py-2 text-base sm:text-xs font-bold uppercase tracking-wider text-ink placeholder:normal-case placeholder:tracking-normal placeholder:text-ink-muted focus:border-pine focus:bg-surface focus:outline-none"
-          />
-          {promoCode ? (
-            <button
-              type="button"
-              onClick={() => {
-                setPromoInput("");
-                removePromo();
+      {settings.promoCodesEnabled !== false && (
+        <div className="space-y-1.5">
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={displayedPromo}
+              onChange={(e) => {
+                if (promoCode) removePromo();
+                setPromoInput(e.target.value.toUpperCase());
               }}
-              className="min-h-[44px] rounded-xl border border-line bg-canvas px-3.5 py-2 text-xs font-bold text-ink-muted hover:text-ink"
+              placeholder={dict.cart.promoPlaceholder}
+              className="flex-1 min-h-[44px] rounded-xl border border-line bg-canvas px-3 py-2 text-base sm:text-xs font-bold uppercase tracking-wider text-ink placeholder:normal-case placeholder:tracking-normal placeholder:text-ink-muted focus:border-pine focus:bg-surface focus:outline-none"
+            />
+            {promoCode ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setPromoInput("");
+                  removePromo();
+                }}
+                className="min-h-[44px] rounded-xl border border-line bg-canvas px-3.5 py-2 text-xs font-bold text-ink-muted hover:text-ink"
+              >
+                {dict.cart.removePromo}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => displayedPromo.trim() && applyPromo(displayedPromo)}
+                className="min-h-[44px] rounded-xl bg-ink px-4 py-2 text-xs font-bold text-ink-inv hover:bg-pine hover:text-white transition-colors"
+              >
+                {dict.cart.apply}
+              </button>
+            )}
+          </div>
+          {priced && priced.promo.status !== "none" && (
+            <p
+              className={`text-xs font-semibold ${
+                priced.promo.status === "applied" ? "text-pine-text" : "text-ochre-dark"
+              }`}
             >
-              {dict.cart.removePromo}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => displayedPromo.trim() && applyPromo(displayedPromo)}
-              className="min-h-[44px] rounded-xl bg-ink px-4 py-2 text-xs font-bold text-ink-inv hover:bg-pine hover:text-white transition-colors"
-            >
-              {dict.cart.apply}
-            </button>
+              {priced.promo.status === "applied" && priced.promo.code
+                ? fmt(dict.cart.promo.applied, { code: priced.promo.code })
+                : priced.promo.status === "not_better"
+                  ? fmt(dict.cart.promo.not_better, { percent: priced.autoDiscountPercent })
+                  : priced.promo.status === "min_subtotal"
+                    ? fmt(dict.cart.promo.min_subtotal, {
+                        amount: formatMoney(priced.promo.minSubtotal ?? 0, locale),
+                      })
+                    : dict.cart.promo[priced.promo.status]}
+            </p>
           )}
         </div>
-        {priced && priced.promo.status !== "none" && (
-          <p
-            className={`text-xs font-semibold ${
-              priced.promo.status === "applied" ? "text-pine-text" : "text-ochre-dark"
-            }`}
-          >
-            {priced.promo.status === "applied" && priced.promo.code
-              ? fmt(dict.cart.promo.applied, { code: priced.promo.code })
-              : priced.promo.status === "not_better"
-                ? fmt(dict.cart.promo.not_better, { percent: priced.autoDiscountPercent })
-                : priced.promo.status === "min_subtotal"
-                  ? fmt(dict.cart.promo.min_subtotal, {
-                      amount: formatMoney(priced.promo.minSubtotal ?? 0, locale),
-                    })
-                  : dict.cart.promo[priced.promo.status]}
-          </p>
-        )}
-      </div>
+      )}
 
       {/* Totals */}
       <div className="space-y-2 border-t border-line pt-4 text-sm">
@@ -493,12 +536,14 @@ export function CheckoutClient({
                 })
               : dict.cart.shipping}
           </span>
-          <span className="font-bold text-ink">
-            {priced?.shippingFee !== null && priced?.shippingFee !== undefined
-              ? formatMoney(priced.shippingFee, locale)
-              : selectedGov
-                ? formatMoney(selectedGov.fee, locale)
-                : "—"}
+          <span className={`font-bold ${priced?.freeShippingApplied ? "text-pine-text" : "text-ink"}`}>
+            {priced?.freeShippingApplied
+              ? dict.common.free
+              : priced?.shippingFee !== null && priced?.shippingFee !== undefined
+                ? formatMoney(priced.shippingFee, locale)
+                : selectedGov
+                  ? formatMoney(selectedGov.fee, locale)
+                  : "—"}
           </span>
         </div>
 
@@ -566,7 +611,7 @@ export function CheckoutClient({
 
         {mobileSummaryOpen && (
           <div className="border-t border-line px-4 py-4">
-            {renderSummaryDetails()}
+            {renderSummaryDetails("mobile")}
           </div>
         )}
       </div>
@@ -587,7 +632,7 @@ export function CheckoutClient({
               onClick={() => void refreshPrice()}
               className="rounded-full bg-red-600 px-3.5 py-1.5 text-xs font-bold text-white shrink-0"
             >
-              {locale === "ar" ? "جرّب تاني" : "Retry"}
+              {dict.common.retry}
             </button>
           </div>
         )}
@@ -632,7 +677,7 @@ export function CheckoutClient({
             )}
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className={settings.checkoutShowAltPhone !== false ? "grid gap-4 sm:grid-cols-2" : ""}>
             <div className="space-y-1.5">
               <label htmlFor="phone" className="block text-xs font-bold text-ink">
                 {dict.checkout.phone} *
@@ -654,31 +699,37 @@ export function CheckoutClient({
               )}
             </div>
 
-            <div className="space-y-1.5">
-              <label htmlFor="altPhone" className="block text-xs font-bold text-ink">
-                {dict.checkout.altPhone}{" "}
-                <span className="font-normal text-ink-muted">({dict.common.optional})</span>
-              </label>
-              <input
-                id="altPhone"
-                type="tel"
-                inputMode="tel"
-                enterKeyHint="next"
-                dir="ltr"
-                value={altPhone}
-                onChange={(e) => setAltPhone(e.target.value)}
-                className={inputClass(fieldErrors.altPhone)}
-              />
-              {fieldErrors.altPhone && (
-                <p className="text-xs font-semibold text-red-500">{fieldErrors.altPhone}</p>
-              )}
-            </div>
+            {settings.checkoutShowAltPhone !== false && (
+              <div className="space-y-1.5">
+                <label htmlFor="altPhone" className="block text-xs font-bold text-ink">
+                  {dict.checkout.altPhone}{" "}
+                  <span className="font-normal text-ink-muted">({dict.common.optional})</span>
+                </label>
+                <input
+                  id="altPhone"
+                  type="tel"
+                  inputMode="tel"
+                  enterKeyHint="next"
+                  dir="ltr"
+                  value={altPhone}
+                  onChange={(e) => setAltPhone(e.target.value)}
+                  className={inputClass(fieldErrors.altPhone)}
+                />
+                {fieldErrors.altPhone && (
+                  <p className="text-xs font-semibold text-red-500">{fieldErrors.altPhone}</p>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="space-y-1.5">
             <label htmlFor="email" className="block text-xs font-bold text-ink">
               {dict.checkout.email}{" "}
-              <span className="font-normal text-ink-muted">({dict.common.optional})</span>
+              {settings.checkoutRequireEmail ? (
+                "*"
+              ) : (
+                <span className="font-normal text-ink-muted">({dict.common.optional})</span>
+              )}
             </label>
             <input
               id="email"
@@ -777,23 +828,25 @@ export function CheckoutClient({
             )}
           </div>
 
-          <div className="space-y-1.5">
-            <label htmlFor="notes" className="block text-xs font-bold text-ink">
-              {dict.checkout.notes}{" "}
-              <span className="font-normal text-ink-muted">({dict.common.optional})</span>
-            </label>
-            <textarea
-              id="notes"
-              rows={2}
-              placeholder={dict.checkout.notesHint}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className={inputClass()}
-            />
-          </div>
+          {settings.checkoutShowNotes !== false && (
+            <div className="space-y-1.5">
+              <label htmlFor="notes" className="block text-xs font-bold text-ink">
+                {dict.checkout.notes}{" "}
+                <span className="font-normal text-ink-muted">({dict.common.optional})</span>
+              </label>
+              <textarea
+                id="notes"
+                rows={2}
+                placeholder={dict.checkout.notesHint}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className={inputClass()}
+              />
+            </div>
+          )}
         </section>
 
-        {/* 03 Payment Method (COD + InstaPay only) */}
+        {/* 03 Payment Method (COD + InstaPay, controlled by Settings) */}
         <section className="surface-card rounded-3xl p-4 sm:p-6 space-y-4">
           <div className="flex items-center gap-3">
             <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-ochre text-xs font-extrabold text-[#0b130f]">
@@ -804,58 +857,68 @@ export function CheckoutClient({
 
           <div className="grid gap-3">
             {/* Cash on Delivery */}
-            <label
-              className={`block rounded-2xl border p-4 transition-all duration-200 hover:-translate-y-0.5 ${
-                paymentMethod === "cod"
-                  ? "border-pine bg-pine/10 ring-1 ring-pine shadow-sm"
-                  : "border-line bg-canvas/60 hover:border-pine/50"
-              }`}
-            >
-              <div className="flex items-start gap-3">
-                <input
-                  type="radio"
-                  name="paymentMethod"
-                  value="cod"
-                  checked={paymentMethod === "cod"}
-                  onChange={() => setPaymentMethod("cod")}
-                  className="mt-1 h-5 w-5 accent-pine shrink-0"
-                />
-                <div className="flex-1 space-y-1">
-                  <p className="text-sm font-extrabold text-ink">{dict.checkout.cod}</p>
-                  <p className="text-xs text-ink-muted">{dict.checkout.codDesc}</p>
-                  {priced?.requiresWhatsappForCod && (
-                    <div className="mt-2.5 rounded-xl border border-ochre/45 bg-ochre/12 px-3 py-2.5 text-xs font-semibold text-ink">
-                      {fmt(dict.checkout.codWhatsapp, { amount: codMaxFormatted })}
-                    </div>
-                  )}
+            {settings.codEnabled !== false && (
+              <label
+                className={`block rounded-2xl border p-4 transition-all duration-200 hover:-translate-y-0.5 ${
+                  paymentMethod === "cod"
+                    ? "border-pine bg-pine/10 ring-1 ring-pine shadow-sm"
+                    : "border-line bg-canvas/60 hover:border-pine/50"
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    value="cod"
+                    checked={paymentMethod === "cod"}
+                    onChange={() => setPaymentMethod("cod")}
+                    className="mt-1 h-5 w-5 accent-pine shrink-0"
+                  />
+                  <div className="flex-1 space-y-1">
+                    <p className="text-sm font-extrabold text-ink">{dict.checkout.cod}</p>
+                    <p className="text-xs text-ink-muted">{dict.checkout.codDesc}</p>
+                    {priced?.requiresWhatsappForCod && (
+                      <div className="mt-2.5 rounded-xl border border-ochre/45 bg-ochre/12 px-3 py-2.5 text-xs font-semibold text-ink">
+                        {fmt(dict.checkout.codWhatsapp, { amount: codMaxFormatted })}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            </label>
+              </label>
+            )}
 
             {/* InstaPay */}
-            <label
-              className={`block rounded-2xl border p-4 transition-all duration-200 hover:-translate-y-0.5 ${
-                paymentMethod === "instapay"
-                  ? "border-pine bg-pine/10 ring-1 ring-pine shadow-sm"
-                  : "border-line bg-canvas/60 hover:border-pine/50"
-              }`}
-            >
-              <div className="flex items-start gap-3">
-                <input
-                  type="radio"
-                  name="paymentMethod"
-                  value="instapay"
-                  checked={paymentMethod === "instapay"}
-                  onChange={() => setPaymentMethod("instapay")}
-                  className="mt-1 h-5 w-5 accent-pine shrink-0"
-                />
-                <div className="flex-1 space-y-1">
-                  <p className="text-sm font-extrabold text-ink">{dict.checkout.instapay}</p>
-                  <p className="text-xs text-ink-muted">{dict.checkout.instapayDesc}</p>
+            {settings.instapayEnabled !== false && (
+              <label
+                className={`block rounded-2xl border p-4 transition-all duration-200 hover:-translate-y-0.5 ${
+                  paymentMethod === "instapay"
+                    ? "border-pine bg-pine/10 ring-1 ring-pine shadow-sm"
+                    : "border-line bg-canvas/60 hover:border-pine/50"
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    value="instapay"
+                    checked={paymentMethod === "instapay"}
+                    onChange={() => setPaymentMethod("instapay")}
+                    className="mt-1 h-5 w-5 accent-pine shrink-0"
+                  />
+                  <div className="flex-1 space-y-1">
+                    <p className="text-sm font-extrabold text-ink">{dict.checkout.instapay}</p>
+                    <p className="text-xs text-ink-muted">{dict.checkout.instapayDesc}</p>
+                  </div>
                 </div>
-              </div>
-            </label>
+              </label>
+            )}
           </div>
+
+          {checkoutBanner && (
+            <div className="rounded-2xl border border-pine/25 bg-pine/10 px-4 py-3 text-xs font-semibold text-pine-text">
+              {checkoutBanner}
+            </div>
+          )}
         </section>
       </div>
 
@@ -872,7 +935,7 @@ export function CheckoutClient({
           </button>
         </div>
 
-        {renderSummaryDetails()}
+        {renderSummaryDetails("desktop")}
 
         <button
           type="submit"

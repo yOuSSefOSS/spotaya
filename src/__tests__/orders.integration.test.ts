@@ -3,8 +3,14 @@ import path from "node:path";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPgliteHandle, type DB } from "@/db";
-import { productVariants, promoCodes } from "@/db/schema";
-import { getAllProductsWithVariants, getBundles } from "@/lib/catalog";
+import {
+  countLegacySeededArabicItems,
+  LEGACY_ANNOUNCEMENT_AR,
+  upgradeLegacyArabicCopy,
+} from "@/db/arabic-copy-upgrade";
+import { bundles, products, productVariants, promoCodes, settings } from "@/db/schema";
+import { getAllProductsWithVariants, getBundles, getStoreSettings } from "@/lib/catalog";
+import { SURPRISE_PICK_VARIANT_LABEL } from "@/lib/whatsapp-templates";
 import {
   getOrderByNumberAndToken,
   getOrderKpis,
@@ -538,6 +544,199 @@ describe("orders transactional integration (in-memory PGlite Postgres)", () => {
       expect(res.rows[0].data.autoDiscountThreshold).toBe(700);
     } finally {
       await client.close();
+    }
+  });
+
+  it("tags Surprise Me free game gifts as 'Surprise Pick' in DB and enforces payment method toggles", async () => {
+    const [products, bundleList] = await Promise.all([
+      getAllProductsWithVariants({ activeOnly: true, includeGiftOnly: true }, db),
+      getBundles({ activeOnly: true }, db),
+    ]);
+    const everyday = products.find((p) => p.slug === "everyday-trunk-chair")!;
+    const table = products.find((p) => p.slug === "fold-flat-trunk-table")!;
+    const squadKit = bundleList.find((b) => b.slug === "squad-trunk-kit")!;
+
+    const placed = await placeOrder(
+      {
+        items: [
+          {
+            key: "b:surprise",
+            kind: "bundle",
+            bundleId: squadKit.id,
+            quantity: 1,
+            selections: [
+              { slotKey: "chair-1", productId: everyday.id, variantId: everyday.variants[0].id },
+              { slotKey: "chair-2", productId: everyday.id, variantId: everyday.variants[0].id },
+              { slotKey: "chair-3", productId: everyday.id, variantId: everyday.variants[1].id },
+              { slotKey: "chair-4", productId: everyday.id, variantId: everyday.variants[1].id },
+              { slotKey: "table", productId: table.id, variantId: table.variants[0].id },
+            ],
+          },
+        ],
+        freeGameProductId: null,
+        customerName: "Salma Surprise",
+        phone: "01077778888",
+        governorateCode: "CAI",
+        city: "Maadi",
+        address: "7 Road 233",
+        paymentMethod: "instapay",
+        locale: "ar",
+      },
+      db,
+    );
+
+    expect(placed.ok).toBe(true);
+    if (!placed.ok) return;
+    const freeGameItem = placed.items.find(
+      (i) => i.kind === "gift" && i.variantName === SURPRISE_PICK_VARIANT_LABEL,
+    );
+    expect(freeGameItem).toBeDefined();
+    expect(freeGameItem?.variantId).toBeTruthy();
+
+    // Disable COD in settings -> web COD checkout must be rejected with payment_method_disabled
+    const currentSettings = await getStoreSettings(db);
+    await db
+      .update(settings)
+      .set({ data: { ...currentSettings, codEnabled: false } })
+      .where(eq(settings.id, 1));
+
+    try {
+      const blockedCod = await placeOrder(
+        {
+          items: [{ key: `p:${everyday.id}:${everyday.variants[0].id}`, kind: "product", productId: everyday.id, variantId: everyday.variants[0].id, quantity: 1 }],
+          customerName: "Blocked COD",
+          phone: "01088889999",
+          governorateCode: "CAI",
+          city: "Dokki",
+          address: "20 Mossadak St",
+          paymentMethod: "cod",
+          locale: "en",
+        },
+        db,
+      );
+      expect(blockedCod.ok).toBe(false);
+      if (!blockedCod.ok) expect(blockedCod.reason).toBe("payment_method_disabled");
+
+      // Require email in settings -> web checkout without email must be rejected with email_required
+      await db
+        .update(settings)
+        .set({ data: { ...currentSettings, checkoutRequireEmail: true } })
+        .where(eq(settings.id, 1));
+
+      const missingEmail = await placeOrder(
+        {
+          items: [{ key: `p:${everyday.id}:${everyday.variants[0].id}`, kind: "product", productId: everyday.id, variantId: everyday.variants[0].id, quantity: 1 }],
+          customerName: "No Email",
+          phone: "01088887777",
+          governorateCode: "CAI",
+          city: "Dokki",
+          address: "20 Mossadak St",
+          paymentMethod: "cod",
+          locale: "en",
+        },
+        db,
+      );
+      expect(missingEmail.ok).toBe(false);
+      if (!missingEmail.ok) expect(missingEmail.reason).toBe("email_required");
+
+      const withEmail = await placeOrder(
+        {
+          items: [{ key: `p:${everyday.id}:${everyday.variants[0].id}`, kind: "product", productId: everyday.id, variantId: everyday.variants[0].id, quantity: 1 }],
+          customerName: "Has Email",
+          phone: "01088887777",
+          email: "buyer@example.com",
+          governorateCode: "CAI",
+          city: "Dokki",
+          address: "20 Mossadak St",
+          paymentMethod: "cod",
+          locale: "en",
+        },
+        db,
+      );
+      expect(withEmail.ok).toBe(true);
+    } finally {
+      await db.update(settings).set({ data: currentSettings }).where(eq(settings.id, 1));
+    }
+  });
+
+  it("upgrades exact legacy seeded Arabic copy safely without overwriting custom edits", async () => {
+    const [origProducts, origBundles, origSettings] = await Promise.all([
+      db.select().from(products),
+      db.select().from(bundles),
+      getStoreSettings(db),
+    ]);
+    const talkCards = origProducts.find((p) => p.slug === "spot-talk-cards")!;
+    const charades = origProducts.find((p) => p.slug === "charades-night")!;
+    const cozyKit = origBundles.find((b) => b.slug === "winter-cozy-kit")!;
+
+    try {
+      // Simulate a live Supabase DB seeded from d34fb8f, plus one custom owner-edited tagline
+      await db
+        .update(products)
+        .set({
+          taglineAr: "أسئلة عميقة وروقان.",
+          descriptionAr: "كروت أسئلة تخلي القعدة شغالة حتى بعد ما التسالي تخلص.",
+        })
+        .where(eq(products.id, talkCards.id));
+
+      await db
+        .update(products)
+        .set({
+          taglineAr: "وصف مخصص من صاحب البراند",
+          descriptionAr: "كروت بانتومايم بطعم مصري لسهرات كلها ضحك.",
+        })
+        .where(eq(products.id, charades.id));
+
+      await db
+        .update(bundles)
+        .set({ taglineAr: "2 بطانية هودي + علبة ألعاب كاملة." })
+        .where(eq(bundles.id, cozyKit.id));
+
+      await db
+        .update(settings)
+        .set({ data: { ...origSettings, announcementAr: LEGACY_ANNOUNCEMENT_AR } })
+        .where(eq(settings.id, 1));
+
+      const beforeCount = countLegacySeededArabicItems({
+        products: await db.select().from(products),
+        bundles: await db.select().from(bundles),
+        announcementAr: (await getStoreSettings(db)).announcementAr,
+      });
+      expect(beforeCount).toBe(4);
+
+      const summary = await upgradeLegacyArabicCopy(db);
+      expect(summary).toEqual({
+        updatedProducts: 2,
+        updatedBundles: 1,
+        updatedAnnouncement: true,
+      });
+
+      // Verify legacy strings upgraded AND custom owner tagline was preserved
+      const [refreshedCharades] = await db.select().from(products).where(eq(products.id, charades.id));
+      expect(refreshedCharades.taglineAr).toBe("وصف مخصص من صاحب البراند");
+      expect(refreshedCharades.descriptionAr).not.toContain("بانتومايم");
+
+      // Idempotent on second run
+      const secondRun = await upgradeLegacyArabicCopy(db);
+      expect(secondRun).toEqual({
+        updatedProducts: 0,
+        updatedBundles: 0,
+        updatedAnnouncement: false,
+      });
+    } finally {
+      await db
+        .update(products)
+        .set({ taglineAr: talkCards.taglineAr, descriptionAr: talkCards.descriptionAr })
+        .where(eq(products.id, talkCards.id));
+      await db
+        .update(products)
+        .set({ taglineAr: charades.taglineAr, descriptionAr: charades.descriptionAr })
+        .where(eq(products.id, charades.id));
+      await db
+        .update(bundles)
+        .set({ taglineAr: cozyKit.taglineAr })
+        .where(eq(bundles.id, cozyKit.id));
+      await db.update(settings).set({ data: origSettings }).where(eq(settings.id, 1));
     }
   });
 });

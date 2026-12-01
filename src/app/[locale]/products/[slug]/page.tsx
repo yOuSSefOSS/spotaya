@@ -4,7 +4,13 @@ import { notFound } from "next/navigation";
 import { ProductDetailClient } from "@/components/ProductDetailClient";
 import { isLocale, type Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n";
-import { getBundles, getProductBySlug, getStoreSettings } from "@/lib/catalog";
+import {
+  getAllProductsWithVariants,
+  getBundles,
+  getProductBySlug,
+  getStoreSettings,
+} from "@/lib/catalog";
+import { deriveCatalogMeta, formatBundleContentsSummary } from "@/lib/catalog-relations";
 import { formatMoney } from "@/lib/format";
 import { getSiteUrl } from "@/lib/site";
 
@@ -46,8 +52,9 @@ export default async function ProductPage(props: PageProps<"/[locale]/products/[
   const { locale, slug } = await props.params;
   if (!isLocale(locale)) notFound();
 
-  const [product, settings, activeBundles] = await Promise.all([
+  const [product, allProducts, settings, activeBundles] = await Promise.all([
     getProductBySlug(slug, { activeOnly: true }),
+    getAllProductsWithVariants({ activeOnly: false, includeGiftOnly: true }),
     getStoreSettings(),
     getBundles({ activeOnly: true }),
   ]);
@@ -55,8 +62,9 @@ export default async function ProductPage(props: PageProps<"/[locale]/products/[
   if (!product) notFound();
 
   const dict = getDictionary(locale);
+  const catalogMeta = deriveCatalogMeta(allProducts, activeBundles, settings);
 
-  // Dynamic DB lookup for matching upsell bundle (no hardcoded slugs!)
+  // Dynamic DB lookup for matching upsell bundle (zero hardcoded slugs or counts!)
   const matchingBundles = activeBundles.filter((b) =>
     b.slots.some((slot) => slot.productIds.includes(product.id)),
   );
@@ -70,6 +78,7 @@ export default async function ProductPage(props: PageProps<"/[locale]/products/[
         name: upsellRow.name,
         price: upsellRow.price,
         unlocksTrunkOrganizer: upsellRow.unlocksTrunkOrganizer,
+        contentsSummary: formatBundleContentsSummary(upsellRow, allProducts, locale),
       }
     : null;
   const organizerBundle = organizerRow
@@ -78,6 +87,7 @@ export default async function ProductPage(props: PageProps<"/[locale]/products/[
         name: organizerRow.name,
         price: organizerRow.price,
         unlocksTrunkOrganizer: organizerRow.unlocksTrunkOrganizer,
+        contentsSummary: formatBundleContentsSummary(organizerRow, allProducts, locale),
       }
     : null;
 
@@ -91,7 +101,7 @@ export default async function ProductPage(props: PageProps<"/[locale]/products/[
       (locale === "ar" ? product.descriptionAr || product.taglineAr : product.descriptionEn || product.taglineEn) ||
       product.name,
     sku: product.variants[0]?.sku ?? product.slug,
-    brand: { "@type": "Brand", name: "spotaya" },
+    brand: { "@type": "Brand", name: settings.storeName || "spotaya" },
     ...(product.imageUrl
       ? {
           image: product.imageUrl.startsWith("http")
@@ -135,6 +145,7 @@ export default async function ProductPage(props: PageProps<"/[locale]/products/[
         product={product}
         locale={locale}
         settings={settings}
+        catalogMeta={catalogMeta}
         upsellBundle={upsellBundle}
         organizerBundle={organizerBundle}
       />

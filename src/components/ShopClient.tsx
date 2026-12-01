@@ -14,11 +14,15 @@ export function ShopClient({
   tabs,
   selectedCategory,
   locale,
+  showPlaceholderNote = true,
+  lowStockThreshold = 5,
 }: {
   products: ProductWithVariants[];
   tabs: CategoryTabItem[];
   selectedCategory: string;
   locale: Locale;
+  showPlaceholderNote?: boolean;
+  lowStockThreshold?: number;
 }) {
   const dict = getDictionary(locale);
   const [query, setQuery] = useState("");
@@ -193,7 +197,19 @@ export function ShopClient({
 
       {/* Count indicator */}
       <div className="flex items-center justify-between text-xs font-semibold text-ink-muted px-1">
-        <span>{fmt(dict.shop.resultsCount, { n: filtered.length })}</span>
+        <span>
+          {locale === "ar"
+            ? filtered.length === 1
+              ? "منتج واحد"
+              : filtered.length === 2
+                ? "منتجين"
+                : filtered.length >= 3 && filtered.length <= 10
+                  ? `${filtered.length} منتجات`
+                  : `${filtered.length} منتج`
+            : filtered.length === 1
+              ? "1 product"
+              : fmt(dict.shop.resultsCount, { n: filtered.length })}
+        </span>
       </div>
 
       {/* Products Grid */}
@@ -218,7 +234,12 @@ export function ShopClient({
         <div className="grid gap-4 sm:gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((product) => (
             <div key={product.id} className="h-full">
-              <ProductCard product={product} locale={locale} />
+              <ProductCard
+                product={product}
+                locale={locale}
+                showPlaceholderNote={showPlaceholderNote}
+                lowStockThreshold={lowStockThreshold}
+              />
             </div>
           ))}
         </div>

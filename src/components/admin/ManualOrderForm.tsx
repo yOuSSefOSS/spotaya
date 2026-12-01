@@ -634,7 +634,9 @@ export function ManualOrderForm({
                       )}
                       {pricedLine?.components && (
                         <p className="text-[11px] text-ink-muted">
-                          {pricedLine.components.map((c) => `${c.slotLabel}: ${c.variantName}`).join(" · ")}
+                          {pricedLine.components
+                            .map((c) => `${c.slotLabel}: ${c.productName} (${c.variantName})`)
+                            .join(" · ")}
                         </p>
                       )}
                       {pricedLine?.issue && (
@@ -698,6 +700,9 @@ export function ManualOrderForm({
                 onChange={(e) => setFreeGameProductId(e.target.value ? Number(e.target.value) : null)}
                 className={FIELD_CLS}
               >
+                {settings.surpriseMeGiftEnabled !== false && (
+                  <option value="">Surprise me (team&apos;s pick)</option>
+                )}
                 {singleGames.map((g) => (
                   <option key={g.id} value={g.id}>
                     {g.name}
@@ -794,7 +799,13 @@ export function ManualOrderForm({
               )}
               <div className="flex justify-between text-ink-muted">
                 <span>Shipping</span>
-                <span>{priced.shippingFee != null ? formatMoney(priced.shippingFee, "en") : "—"}</span>
+                <span className={priced.freeShippingApplied ? "font-bold text-pine-text" : ""}>
+                  {priced.freeShippingApplied
+                    ? "FREE"
+                    : priced.shippingFee != null
+                      ? formatMoney(priced.shippingFee, "en")
+                      : "—"}
+                </span>
               </div>
               <div className="flex justify-between border-t border-line pt-2 text-base font-extrabold text-ink">
                 <span>Total {pricingLoading ? "…" : ""}</span>

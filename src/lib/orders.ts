@@ -19,6 +19,7 @@ import { CACHE_TAGS, loadPricingContext, revalidateCatalogTags } from "./catalog
 import { getPgConstraintName, getPgErrorCode } from "./db-errors";
 import { normalizeEgyptianMobile } from "./format";
 import { collectVariantDeductions, priceCart } from "./pricing";
+import { SURPRISE_PICK_VARIANT_LABEL } from "./whatsapp-templates";
 
 export type PlaceOrderInput = {
   items: CartItem[];
@@ -60,7 +61,9 @@ export type PlaceOrderResult =
         | "invalid_governorate"
         | "promo_invalid"
         | "stock_conflict"
-        | "idempotency_conflict";
+        | "idempotency_conflict"
+        | "payment_method_disabled"
+        | "email_required";
       priced?: PricedCart;
     };
 
@@ -165,6 +168,22 @@ export async function placeOrder(input: PlaceOrderInput, dbArg?: DB): Promise<Pl
           return { ok: false, reason: "invalid_governorate" };
         }
 
+        if (
+          (input.source ?? "web") === "web" &&
+          ((input.paymentMethod === "cod" && ctx.settings.codEnabled === false) ||
+            (input.paymentMethod === "instapay" && ctx.settings.instapayEnabled === false))
+        ) {
+          return { ok: false, reason: "payment_method_disabled" };
+        }
+
+        if (
+          (input.source ?? "web") === "web" &&
+          ctx.settings.checkoutRequireEmail &&
+          !input.email?.trim()
+        ) {
+          return { ok: false, reason: "email_required" };
+        }
+
         const priced = priceCart(
           {
             items: input.items,
@@ -187,6 +206,7 @@ export async function placeOrder(input: PlaceOrderInput, dbArg?: DB): Promise<Pl
         }
 
         if (
+          ctx.settings.promoCodesEnabled !== false &&
           input.promoCode?.trim() &&
           priced.promo.status !== "applied" &&
           priced.promo.status !== "not_better"
@@ -302,7 +322,7 @@ export async function placeOrder(input: PlaceOrderInput, dbArg?: DB): Promise<Pl
             variantId: gift.variantId,
             bundleId: null,
             name: gift.name,
-            variantName: gift.variantName,
+            variantName: gift.autoAssigned ? SURPRISE_PICK_VARIANT_LABEL : gift.variantName,
             unitPrice: 0,
             quantity: 1,
             lineTotal: 0,

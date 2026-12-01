@@ -3,6 +3,7 @@ import { getStoreSettings } from "@/lib/catalog";
 import { lookupOrderByNumberAndPhone } from "@/lib/orders";
 import { checkRateLimit, getClientIp, rateLimitExceededResponse } from "@/lib/rate-limit";
 import { trackOrderSchema } from "@/lib/validation";
+import { isSurpriseGiftOrderItem } from "@/lib/whatsapp-templates";
 
 export async function POST(request: Request) {
   const ip = getClientIp(request);
@@ -34,7 +35,18 @@ export async function POST(request: Request) {
 
   const storeSettings = await getStoreSettings();
 
-  // Never expose accessToken or internal adminNotes via track endpoint.
+  // Never expose accessToken, internal adminNotes, or the hidden assigned Surprise Pick game name via track endpoint.
+  const sanitizedItems = order.items.map((item) =>
+    isSurpriseGiftOrderItem(item)
+      ? {
+          ...item,
+          productId: null,
+          variantId: null,
+          name: "Mystery Party Game",
+        }
+      : item,
+  );
+
   return NextResponse.json({
     order: {
       number: order.number,
@@ -43,9 +55,11 @@ export async function POST(request: Request) {
       paymentStatus: order.paymentStatus,
       requiresWhatsappConfirmation: order.requiresWhatsappConfirmation,
       customerName: order.customerName,
+      phone: order.phone,
       governorateName: order.governorateName,
       city: order.city,
       address: order.address,
+      notes: order.notes,
       subtotal: order.subtotal,
       autoDiscount: order.autoDiscount,
       autoDiscountPercentSnapshot: order.autoDiscountPercentSnapshot,
@@ -59,13 +73,18 @@ export async function POST(request: Request) {
       courierName: order.courierName,
       trackingNumber: order.trackingNumber,
       createdAt: order.createdAt,
-      items: order.items,
+      items: sanitizedItems,
     },
     settings: {
+      storeName: storeSettings.storeName,
       whatsappNumber: storeSettings.whatsappNumber,
       instapayHandle: storeSettings.instapayHandle,
       instapayAccountName: storeSettings.instapayAccountName,
       codDirectMax: order.codDirectMaxSnapshot,
+      whatsappCustomerCodConfirmAr: storeSettings.whatsappCustomerCodConfirmAr,
+      whatsappCustomerCodConfirmEn: storeSettings.whatsappCustomerCodConfirmEn,
+      whatsappCustomerInstapayAr: storeSettings.whatsappCustomerInstapayAr,
+      whatsappCustomerInstapayEn: storeSettings.whatsappCustomerInstapayEn,
     },
   });
 }

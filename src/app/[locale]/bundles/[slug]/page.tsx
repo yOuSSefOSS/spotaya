@@ -8,8 +8,10 @@ import {
   computeBundleSeparateTotal,
   getAllProductsWithVariants,
   getBundleBySlug,
+  getBundles,
   getStoreSettings,
 } from "@/lib/catalog";
+import { deriveCatalogMeta } from "@/lib/catalog-relations";
 import { formatMoney } from "@/lib/format";
 import { getSiteUrl } from "@/lib/site";
 
@@ -51,15 +53,17 @@ export default async function BundleDetailPage(props: PageProps<"/[locale]/bundl
   const { locale, slug } = await props.params;
   if (!isLocale(locale)) notFound();
 
-  const [bundle, products, settings] = await Promise.all([
+  const [bundle, products, allBundles, settings] = await Promise.all([
     getBundleBySlug(slug, { activeOnly: true }),
     getAllProductsWithVariants({ activeOnly: false, includeGiftOnly: true }),
+    getBundles({ activeOnly: true }),
     getStoreSettings(),
   ]);
 
   if (!bundle) notFound();
 
   const dict = getDictionary(locale);
+  const catalogMeta = deriveCatalogMeta(products, allBundles, settings);
   const separateTotal = computeBundleSeparateTotal(bundle, products);
   const siteUrl = getSiteUrl();
 
@@ -95,7 +99,7 @@ export default async function BundleDetailPage(props: PageProps<"/[locale]/bundl
     description:
       (locale === "ar" ? bundle.descriptionAr || bundle.taglineAr : bundle.descriptionEn || bundle.taglineEn) ||
       bundle.name,
-    brand: { "@type": "Brand", name: "spotaya" },
+    brand: { "@type": "Brand", name: settings.storeName || "spotaya" },
     ...(bundle.imageUrl
       ? {
           image: bundle.imageUrl.startsWith("http")
@@ -140,6 +144,7 @@ export default async function BundleDetailPage(props: PageProps<"/[locale]/bundl
         products={products}
         locale={locale}
         settings={settings}
+        catalogMeta={catalogMeta}
         separateTotal={separateTotal}
       />
     </div>

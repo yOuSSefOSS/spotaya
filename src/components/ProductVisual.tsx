@@ -27,14 +27,65 @@ type ProductVisualProps = {
   giftBadgeLabel?: string | null;
   /** Optional live colorway selections from BundleBuilderClient to render dynamically. */
   bundleSlotColors?: BundleSlotColorPreview[];
+  /** Relational visual kind derived from actual bundle slot products. */
+  bundleVisualKind?: "chairs_table" | "cozy_kit";
+  /** Relational chair tier flag derived from actual bundle slot products. */
+  bundleIsPro?: boolean;
+  /** Optional live game box name inside cozy bundles so artwork updates when product is renamed. */
+  bundleGameBoxName?: string;
   compact?: boolean;
   className?: string;
 };
 
+/** Splits a live product name into 1–2 concise uppercase SVG lines so card/box art never drops words or overflows. */
+export function formatSvgLabelLines(name: string, maxCharsPerLine = 12): string[] {
+  const words = name.trim().toUpperCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return ["SPOTAYA"];
+
+  const hardCap = maxCharsPerLine + 2;
+  const lines: string[] = [];
+  let current = "";
+
+  for (const rawWord of words) {
+    const w = rawWord.length > hardCap ? `${rawWord.slice(0, hardCap - 1)}…` : rawWord;
+    if (!current) {
+      current = w;
+      continue;
+    }
+
+    const candidate = `${current} ${w}`;
+    if (lines.length === 0) {
+      if (candidate.length <= maxCharsPerLine) {
+        current = candidate;
+      } else {
+        lines.push(current);
+        current = w;
+      }
+    } else {
+      if (candidate.length <= hardCap) {
+        current = candidate;
+      } else {
+        const remaining = hardCap - current.length;
+        if (remaining >= 4) {
+          current = `${current} ${rawWord.slice(0, remaining - 2)}…`;
+        } else if (!current.endsWith("…")) {
+          current = `${current.slice(0, hardCap - 1)}…`;
+        }
+        break;
+      }
+    }
+  }
+
+  if (current && lines.length < 2) {
+    lines.push(current.length > hardCap ? `${current.slice(0, hardCap - 1)}…` : current);
+  }
+  return lines.slice(0, 2);
+}
+
 /**
  * Renders the client's real photo when `imageUrl` is provided,
  * otherwise renders Modern Street-Spot vector product artwork on a dual-theme
- * studio pedestal stage tinted dynamically to the selected colorway(s).
+ * studio pedestal stage tinted dynamically to the selected colorway(s) and live product name.
  */
 export function ProductVisual({
   slug,
@@ -51,6 +102,9 @@ export function ProductVisual({
   unlocksTrunkOrganizer = false,
   giftBadgeLabel,
   bundleSlotColors,
+  bundleVisualKind,
+  bundleIsPro,
+  bundleGameBoxName,
   compact = false,
   className = "",
 }: ProductVisualProps) {
@@ -77,8 +131,8 @@ export function ProductVisual({
   }
 
   const fillRef = pattern === "leaf" ? `url(#${leafPatternId})` : colorHex;
-  const isPro = tier === "pro" || slug.includes("pro");
-  const isWinterBundle = slug.includes("winter");
+  const isPro = bundleIsPro ?? (tier === "pro" || slug.includes("pro"));
+  const isCozyBundle = bundleVisualKind ? bundleVisualKind === "cozy_kit" : slug.includes("winter");
 
   const slotFill = (index: number, fallback: string) => {
     const slot = bundleSlotColors?.[index];
@@ -124,7 +178,7 @@ export function ProductVisual({
         <ellipse cx="160" cy="224" rx="96" ry="13" fill="#000000" opacity="0.18" />
 
         {isBundle ? (
-          isWinterBundle ? (
+          isCozyBundle ? (
             <g>
               <g transform="translate(26, 34) scale(0.66)">
                 <HoodieBlanketArtwork fill={slotFill(0, "#22304A")} />
@@ -133,7 +187,7 @@ export function ProductVisual({
                 <HoodieBlanketArtwork fill={slotFill(1, "#2E4B36")} />
               </g>
               <g transform="translate(106, 134) scale(0.42)">
-                <GameBoxArtwork primary="#233044" accent="#FCAC09" />
+                <GameBoxArtwork primary="#233044" accent="#FCAC09" title={bundleGameBoxName || name} />
               </g>
             </g>
           ) : (
@@ -184,9 +238,9 @@ export function ProductVisual({
         ) : category === "accessories" || slug.includes("organizer") ? (
           <OrganizerArtwork />
         ) : gameType === "box" || slug.includes("box") ? (
-          <GameBoxArtwork primary={colorHex} accent={accentHex || "#FCAC09"} />
+          <GameBoxArtwork primary={colorHex} accent={accentHex || "#FCAC09"} title={name} />
         ) : (
-          <SingleGameArtwork color={colorHex} />
+          <SingleGameArtwork color={colorHex} title={name} />
         )}
       </svg>
 
@@ -354,7 +408,8 @@ function HoodieBlanketArtwork({ fill }: { fill: string }) {
   );
 }
 
-function GameBoxArtwork({ primary, accent }: { primary: string; accent: string }) {
+function GameBoxArtwork({ primary, accent, title }: { primary: string; accent: string; title: string }) {
+  const lines = formatSvgLabelLines(title, 14);
   return (
     <g>
       <rect x="165" y="42" width="54" height="76" rx="7" fill="#F4F4F1" stroke="#111315" strokeOpacity="0.2" strokeWidth="2" transform="rotate(-14 190 80)" />
@@ -362,31 +417,55 @@ function GameBoxArtwork({ primary, accent }: { primary: string; accent: string }
       <rect x="74" y="76" width="172" height="132" rx="14" fill={primary || "#233044"} stroke="#111315" strokeOpacity="0.25" strokeWidth="2" />
       <rect x="86" y="88" width="148" height="108" rx="9" fill="none" stroke="#F4F4F1" strokeOpacity="0.35" strokeWidth="2" />
       <path
-        d="M160 108 C147 108 137 118 137 131 C137 146 156 161 160 164 C164 161 183 146 183 131 C183 118 173 108 160 108 Z"
+        d="M160 100 C149 100 140 109 140 120 C140 133 156 146 160 149 C164 146 180 133 180 120 C180 109 171 100 160 100 Z"
         fill={accent || "#FCAC09"}
       />
-      <circle cx="160" cy="130" r="9.5" fill={primary || "#233044"} />
-      <text x="160" y="184" textAnchor="middle" fontSize="13" fontWeight="700" fill="#F4F4F1" letterSpacing="2" fontFamily="sans-serif">
-        SPOT NIGHT
-      </text>
+      <circle cx="160" cy="119" r="8.5" fill={primary || "#233044"} />
+      {lines.length === 1 ? (
+        <text x="160" y="177" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#F4F4F1" letterSpacing="1.4" fontFamily="sans-serif">
+          {lines[0]}
+        </text>
+      ) : (
+        <>
+          <text x="160" y="170" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#F4F4F1" letterSpacing="1.2" fontFamily="sans-serif">
+            {lines[0]}
+          </text>
+          <text x="160" y="184" textAnchor="middle" fontSize="9.5" fontWeight="700" fill={accent || "#FCAC09"} letterSpacing="1.2" fontFamily="sans-serif">
+            {lines[1]}
+          </text>
+        </>
+      )}
     </g>
   );
 }
 
-function SingleGameArtwork({ color }: { color: string }) {
+function SingleGameArtwork({ color, title }: { color: string; title: string }) {
+  const lines = formatSvgLabelLines(title, 10);
   return (
     <g>
       <rect x="132" y="54" width="88" height="130" rx="11" fill="#FFFFFF" stroke="#111315" strokeOpacity="0.16" strokeWidth="2" transform="rotate(11 176 119)" />
       <rect x="98" y="60" width="96" height="142" rx="12" fill={color || "#E59819"} stroke="#111315" strokeOpacity="0.2" strokeWidth="2" />
       <rect x="108" y="70" width="76" height="122" rx="7" fill="none" stroke="#FFFFFF" strokeOpacity="0.45" strokeWidth="1.5" />
-      <circle cx="146" cy="122" r="20" fill="#FFFFFF" fillOpacity="0.18" />
+      <circle cx="146" cy="112" r="18" fill="#FFFFFF" fillOpacity="0.18" />
       <path
-        d="M146 108 C139 108 134 113 134 120 C134 128 144 136 146 138 C148 136 158 128 158 120 C158 113 153 108 146 108 Z"
+        d="M146 99 C140 99 135 104 135 110 C135 117 144 124 146 126 C148 124 157 117 157 110 C157 104 152 99 146 99 Z"
         fill="#FCAC09"
       />
-      <circle cx="146" cy="120" r="4.5" fill={color || "#E59819"} />
-      <rect x="122" y="160" width="48" height="5" rx="2.5" fill="#FFFFFF" fillOpacity="0.7" />
-      <rect x="130" y="170" width="32" height="4" rx="2" fill="#FFFFFF" fillOpacity="0.45" />
+      <circle cx="146" cy="110" r="4" fill={color || "#E59819"} />
+      {lines.length === 1 ? (
+        <text x="146" y="160" textAnchor="middle" fontSize="8.5" fontWeight="800" fill="#FFFFFF" letterSpacing="0.45" fontFamily="sans-serif">
+          {lines[0]}
+        </text>
+      ) : (
+        <>
+          <text x="146" y="155" textAnchor="middle" fontSize="8" fontWeight="800" fill="#FFFFFF" letterSpacing="0.45" fontFamily="sans-serif">
+            {lines[0]}
+          </text>
+          <text x="146" y="169" textAnchor="middle" fontSize="7.6" fontWeight="700" fill="#FFF7D6" letterSpacing="0.45" fontFamily="sans-serif">
+            {lines[1]}
+          </text>
+        </>
+      )}
     </g>
   );
 }

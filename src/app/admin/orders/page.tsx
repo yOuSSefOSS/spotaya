@@ -2,8 +2,16 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ORDER_STATUSES } from "@/db/schema";
 import { isAdminAuthenticated } from "@/lib/admin-auth";
-import { formatDate, formatMoney } from "@/lib/format";
+import { getStoreSettings } from "@/lib/catalog";
+import { formatDate, formatMoney, whatsappLink } from "@/lib/format";
 import { listOrdersPaginated } from "@/lib/orders";
+import { getSiteUrl } from "@/lib/site";
+import {
+  buildOrderTemplateVars,
+  getDefaultAdminWhatsAppPreset,
+  renderWhatsAppTemplate,
+  selectAdminWhatsAppTemplate,
+} from "@/lib/whatsapp-templates";
 
 export default async function AdminOrdersPage(props: PageProps<"/admin/orders">) {
   if (!(await isAdminAuthenticated())) {
@@ -16,13 +24,17 @@ export default async function AdminOrdersPage(props: PageProps<"/admin/orders">)
   const q = typeof sp.q === "string" ? sp.q : "";
   const page = Math.max(1, Number(typeof sp.page === "string" ? sp.page : "1") || 1);
 
-  const result = await listOrdersPaginated({
-    status,
-    paymentMethod: payment,
-    query: q,
-    page,
-    pageSize: 25,
-  });
+  const [result, settings] = await Promise.all([
+    listOrdersPaginated({
+      status,
+      paymentMethod: payment,
+      query: q,
+      page,
+      pageSize: 25,
+    }),
+    getStoreSettings(undefined, { fresh: true }),
+  ]);
+  const siteUrl = getSiteUrl();
 
   const makeParams = (extra?: Record<string, string | undefined>) => {
     const p = new URLSearchParams();
@@ -137,58 +149,87 @@ export default async function AdminOrdersPage(props: PageProps<"/admin/orders">)
                   <th className="px-4 py-3 text-start">Payment</th>
                   <th className="px-4 py-3 text-start">Status</th>
                   <th className="px-4 py-3 text-end">Total</th>
+                  <th className="px-4 py-3 text-end">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {result.orders.map((order) => (
-                  <tr key={order.id} className="hover:bg-canvas/70 transition-colors">
-                    <td className="px-4 py-3">
-                      <Link
-                        href={`/admin/orders/${order.id}`}
-                        className="font-bold text-pine-text hover:underline"
-                      >
-                        {order.number}
-                      </Link>
-                      <p className="text-[11px] text-ink-muted">
-                        {formatDate(order.createdAt, "en")}
-                        {order.source !== "web" ? ` · ${order.source.toUpperCase()}` : ""}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="font-bold text-ink">{order.customerName}</p>
-                      <p className="text-xs text-ink-muted">{order.phone}</p>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-ink">
-                      {order.governorateName}
-                      <p className="text-ink-muted">{order.city}</p>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-ink-muted">
-                      {order.items.length} line(s)
-                    </td>
-                    <td className="px-4 py-3 text-xs">
-                      <span className="font-extrabold uppercase text-ink">{order.paymentMethod}</span>
-                      <p className="text-ink-muted">{order.paymentStatus}</p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`rounded-full px-2.5 py-1 text-xs font-extrabold ${
-                          order.status === "pending_whatsapp"
-                            ? "border border-ochre/35 bg-ochre/15 text-ochre-dark"
-                            : order.status === "awaiting_payment"
-                              ? "border border-sky-500/35 bg-sky-500/15 text-sky-700 dark:text-sky-300"
-                              : order.status === "cancelled" || order.status === "returned"
-                                ? "border border-red-500/35 bg-red-500/15 text-red-600 dark:text-red-300"
-                                : "border border-pine/30 bg-pine/15 text-pine-text"
-                        }`}
-                      >
-                        {order.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-end font-extrabold text-ink">
-                      {formatMoney(order.total, "en")}
-                    </td>
-                  </tr>
-                ))}
+                {result.orders.map((order) => {
+                  const orderLocale = order.locale === "ar" ? "ar" : "en";
+                  const receiptUrl = `${siteUrl}/${orderLocale}/orders/${encodeURIComponent(order.number)}?token=${encodeURIComponent(order.accessToken)}`;
+                  const tpl = selectAdminWhatsAppTemplate(
+                    getDefaultAdminWhatsAppPreset(order),
+                    settings,
+                    orderLocale,
+                  );
+                  const waMsg = renderWhatsAppTemplate(
+                    tpl,
+                    buildOrderTemplateVars(order, settings, orderLocale, {
+                      receiptUrl,
+                      hideSurpriseGameName: true,
+                    }),
+                  );
+                  const waHref = whatsappLink(`20${order.phone.replace(/^0/, "")}`, waMsg);
+                  return (
+                    <tr key={order.id} className="hover:bg-canvas/70 transition-colors">
+                      <td className="px-4 py-3">
+                        <Link
+                          href={`/admin/orders/${order.id}`}
+                          className="font-bold text-pine-text hover:underline"
+                        >
+                          {order.number}
+                        </Link>
+                        <p className="text-[11px] text-ink-muted">
+                          {formatDate(order.createdAt, "en")}
+                          {order.source !== "web" ? ` · ${order.source.toUpperCase()}` : ""}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="font-bold text-ink">{order.customerName}</p>
+                        <p className="text-xs text-ink-muted">{order.phone}</p>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-ink">
+                        {order.governorateName}
+                        <p className="text-ink-muted">{order.city}</p>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-ink-muted">
+                        {order.items.length} line(s)
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        <span className="font-extrabold uppercase text-ink">{order.paymentMethod}</span>
+                        <p className="text-ink-muted">{order.paymentStatus}</p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`rounded-full px-2.5 py-1 text-xs font-extrabold ${
+                            order.status === "pending_whatsapp"
+                              ? "border border-ochre/35 bg-ochre/15 text-ochre-dark"
+                              : order.status === "awaiting_payment"
+                                ? "border border-sky-500/35 bg-sky-500/15 text-sky-700 dark:text-sky-300"
+                                : order.status === "cancelled" || order.status === "returned"
+                                  ? "border border-red-500/35 bg-red-500/15 text-red-600 dark:text-red-300"
+                                  : "border border-pine/30 bg-pine/15 text-pine-text"
+                          }`}
+                        >
+                          {order.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-end font-extrabold text-ink">
+                        {formatMoney(order.total, "en")}
+                      </td>
+                      <td className="px-4 py-3 text-end">
+                        <a
+                          href={waHref}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="Send default WhatsApp order message"
+                          className="inline-flex items-center rounded-full bg-[#167D42]/15 border border-[#167D42]/35 px-3 py-1 text-[11px] font-bold text-[#167D42] dark:text-[#4ade80] hover:bg-[#167D42] hover:text-white transition-colors"
+                        >
+                          WhatsApp ↗
+                        </a>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

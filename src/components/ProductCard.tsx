@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { Locale } from "@/i18n/config";
 import { fmt, getDictionary } from "@/i18n";
 import { trackAnalyticsEvent } from "@/lib/analytics";
+import { deriveShortChairName } from "@/lib/catalog-relations";
 import { formatMoney } from "@/lib/format";
 import type { ProductWithVariants } from "@/lib/pricing";
 import { useCart } from "./CartProvider";
@@ -14,9 +15,13 @@ import { ColorSwatch, ProductVisual } from "./ProductVisual";
 export function ProductCard({
   product,
   locale,
+  showPlaceholderNote = true,
+  lowStockThreshold = 5,
 }: {
   product: ProductWithVariants;
   locale: Locale;
+  showPlaceholderNote?: boolean;
+  lowStockThreshold?: number;
 }) {
   const dict = getDictionary(locale);
   const { addProduct } = useCart();
@@ -66,7 +71,7 @@ export function ProductCard({
           accentHex={selected?.accentHex}
           pattern={selected?.pattern}
           imageUrl={selected?.imageUrl ?? product.imageUrl}
-          placeholderLabel={dict.common.placeholderNote}
+          placeholderLabel={showPlaceholderNote ? dict.common.placeholderNote : undefined}
           className="h-full w-full"
         />
 
@@ -86,7 +91,7 @@ export function ProductCard({
               }`}
             >
               {product.tier === "pro" && <span className="h-1.5 w-1.5 rounded-full bg-[#0b130f]" />}
-              {dict.product.tiers[product.tier]}
+              <span dir="ltr">{deriveShortChairName(product.name, dict.product.tiers[product.tier])}</span>
             </span>
           )}
           {isWinterOnly && (
@@ -99,7 +104,7 @@ export function ProductCard({
               {dict.nav.summer}
             </span>
           )}
-          {selected && selected.stock > 0 && selected.stock <= 5 && (
+          {selected && lowStockThreshold > 0 && selected.stock > 0 && selected.stock <= lowStockThreshold && (
             <span className="inline-flex items-center gap-1 rounded-full bg-ochre px-2.5 py-1 text-[11px] font-bold text-[#0b130f] shadow-sm">
               <span className="h-1.5 w-1.5 rounded-full bg-[#0b130f] animate-pulse" />
               {fmt(dict.common.lowStock, { n: selected.stock })}

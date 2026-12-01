@@ -3,21 +3,53 @@ import Link from "next/link";
 import type { StoreSettings } from "@/db/schema";
 import type { Locale } from "@/i18n/config";
 import { fmt, getDictionary } from "@/i18n";
+import type { CatalogMeta } from "@/lib/catalog-relations";
 import { whatsappLink } from "@/lib/format";
+import { renderWhatsAppTemplate } from "@/lib/whatsapp-templates";
 import { Magnetic } from "./motion/Magnetic";
 
 export function SiteFooter({
   locale,
   settings,
+  catalogMeta,
 }: {
   locale: Locale;
   settings: StoreSettings;
+  catalogMeta: CatalogMeta;
 }) {
   const dict = getDictionary(locale);
   const year = new Date().getFullYear();
+  const storeName = settings.storeName || "spotaya";
+
+  const tagline =
+    (locale === "ar" ? settings.footerTaglineAr : settings.footerTaglineEn)?.trim() ||
+    dict.footer.tagline;
+  const workingHours =
+    (locale === "ar" ? settings.workingHoursAr : settings.workingHoursEn)?.trim() || "";
+
+  const helloTemplate =
+    (locale === "ar" ? settings.whatsappSupportHelloAr : settings.whatsappSupportHelloEn)?.trim() ||
+    dict.whatsapp.hello;
+  const helloMessage = renderWhatsAppTemplate(helloTemplate, { store_name: storeName });
+
+  const compareLabel = fmt(dict.nav.compare, {
+    everyday: catalogMeta.everydayChairShortName,
+    pro: catalogMeta.proChairShortName,
+  });
+
+  const paymentLabel =
+    settings.codEnabled && settings.instapayEnabled
+      ? dict.footer.payments
+      : settings.instapayEnabled
+        ? dict.checkout.instapay
+        : dict.checkout.cod;
 
   return (
-    <footer className="relative mt-20 sm:mt-24 overflow-hidden border-t border-line bg-surface dark:bg-[#050a07] text-ink pb-20 md:pb-0">
+    <footer
+      className={`relative mt-20 sm:mt-24 overflow-hidden border-t border-line bg-surface dark:bg-[#050a07] text-ink ${
+        settings.mobileBottomDockEnabled !== false ? "pb-24 md:pb-0" : "pb-6 md:pb-0"
+      }`}
+    >
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-pine-bright/60 to-transparent"
@@ -37,22 +69,27 @@ export function SiteFooter({
             <Link
               href={`/${locale}`}
               className="inline-block transition-transform duration-300 hover:scale-[1.03]"
-              aria-label="spotaya"
+              aria-label={storeName}
             >
               <Image
                 src="/images/spotaya-logo-sm.png"
-                alt="spotaya"
+                alt={storeName}
                 width={420}
                 height={120}
                 className="h-10 w-auto block"
               />
             </Link>
-            <p className="max-w-sm text-sm text-ink-muted leading-relaxed">
-              {dict.footer.tagline}
-            </p>
-            <div className="inline-flex items-center gap-2.5 rounded-full border border-line bg-canvas px-4 py-2 text-xs font-semibold text-ink shadow-xs">
-              <span className="h-2 w-2 rounded-full bg-ochre-bright shadow-[0_0_8px_#fcac09]" />
-              <span>{dict.footer.payments}</span>
+            <p className="max-w-sm text-sm text-ink-muted leading-relaxed">{tagline}</p>
+            <div className="flex flex-wrap gap-2">
+              <div className="inline-flex items-center gap-2.5 rounded-full border border-line bg-canvas px-4 py-2 text-xs font-semibold text-ink shadow-xs">
+                <span className="h-2 w-2 rounded-full bg-ochre-bright shadow-[0_0_8px_#fcac09]" />
+                <span>{paymentLabel}</span>
+              </div>
+              {workingHours && (
+                <div className="inline-flex items-center gap-2 rounded-full border border-line bg-canvas px-3.5 py-2 text-xs font-medium text-ink-muted">
+                  <span>{workingHours}</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -64,7 +101,9 @@ export function SiteFooter({
               {[
                 { href: `/${locale}/shop`, label: dict.nav.shop },
                 { href: `/${locale}/shop?category=chairs`, label: dict.nav.chairs },
-                { href: `/${locale}/compare`, label: dict.nav.compare },
+                ...(settings.showChairComparison !== false
+                  ? [{ href: `/${locale}/compare`, label: compareLabel }]
+                  : []),
                 { href: `/${locale}/bundles`, label: dict.nav.bundles },
               ].map((item) => (
                 <li key={item.href}>
@@ -105,7 +144,7 @@ export function SiteFooter({
               </li>
               <li>
                 <a
-                  href={whatsappLink(settings.whatsappNumber, dict.whatsapp.hello)}
+                  href={whatsappLink(settings.whatsappNumber, helloMessage)}
                   target="_blank"
                   rel="noreferrer"
                   className="group inline-flex min-h-[44px] items-center gap-1.5 text-ink/85 hover:text-pine-text transition-all duration-200 hover:translate-x-1 rtl:hover:-translate-x-1"
@@ -114,6 +153,28 @@ export function SiteFooter({
                   <span>{dict.footer.contact}</span>
                 </a>
               </li>
+              {settings.supportPhone && (
+                <li>
+                  <a
+                    href={`tel:${settings.supportPhone}`}
+                    dir="ltr"
+                    className="inline-flex min-h-[40px] items-center text-xs font-semibold text-ink-muted hover:text-pine-text"
+                  >
+                    {settings.supportPhone}
+                  </a>
+                </li>
+              )}
+              {settings.supportEmail && (
+                <li>
+                  <a
+                    href={`mailto:${settings.supportEmail}`}
+                    dir="ltr"
+                    className="inline-flex min-h-[40px] items-center text-xs font-semibold text-ink-muted hover:text-pine-text"
+                  >
+                    {settings.supportEmail}
+                  </a>
+                </li>
+              )}
             </ul>
 
             <div className="pt-2 flex items-center gap-3">
@@ -149,13 +210,28 @@ export function SiteFooter({
                   </a>
                 </Magnetic>
               )}
+              {settings.facebookUrl && (
+                <Magnetic strength={0.3}>
+                  <a
+                    href={settings.facebookUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label="Facebook"
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-line bg-canvas text-ink hover:border-ochre hover:bg-ochre hover:text-[#0b130f] hover:shadow-lg hover:shadow-ochre/25 transition-all duration-300"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M13.5 21v-7.5h2.5l.4-3h-2.9V8.6c0-.9.3-1.5 1.5-1.5h1.6V4.4c-.3 0-1.3-.1-2.4-.1-2.4 0-4 1.5-4 4.1v2.1H7.5v3h2.7V21h3.3Z" />
+                    </svg>
+                  </a>
+                </Magnetic>
+              )}
             </div>
           </div>
         </div>
 
         <div className="mt-12 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-line pt-6 text-xs text-ink-muted">
-          <p>{fmt(dict.footer.rights, { year })}</p>
-          <p className="text-[11px] opacity-80">{dict.footer.tagline}</p>
+          <p>{fmt(dict.footer.rights, { year, store: storeName })}</p>
+          <p className="text-[11px] opacity-80">{tagline}</p>
         </div>
       </div>
     </footer>

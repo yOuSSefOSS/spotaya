@@ -1,5 +1,10 @@
 import { ImageResponse } from "next/og";
-import { getBundleBySlug } from "@/lib/catalog";
+import {
+  getAllProductsWithVariants,
+  getBundleBySlug,
+  getStoreSettings,
+} from "@/lib/catalog";
+import { resolveOrganizerProduct } from "@/lib/catalog-relations";
 
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
@@ -8,11 +13,24 @@ export default async function BundleOgImage(props: {
   params: Promise<{ locale: string; slug: string }>;
 }) {
   const { slug } = await props.params;
-  const bundle = await getBundleBySlug(slug, { activeOnly: true });
+  const [bundle, products, settings] = await Promise.all([
+    getBundleBySlug(slug, { activeOnly: true }),
+    getAllProductsWithVariants({ activeOnly: true, includeGiftOnly: true }),
+    getStoreSettings(),
+  ]);
 
-  const title = bundle?.name ?? "spotaya Squad Bundle";
+  const storeName = settings.storeName || "spotaya";
+  const organizer = resolveOrganizerProduct(products, settings);
+  const title = bundle?.name ?? `${storeName} Squad Bundle`;
   const priceText = bundle ? `EGP ${bundle.price.toLocaleString("en-US")}` : "";
   const tagline = bundle?.taglineEn ?? "Mix your colorways and unlock free gifts.";
+
+  const perks: string[] = [];
+  if (settings.freeGameEnabled) perks.push("Free Party Game");
+  if (bundle?.unlocksTrunkOrganizer && settings.trunkOrganizerEnabled) {
+    perks.push(`Free ${organizer?.name ?? "Trunk Organizer"}`);
+  }
+  const perksLabel = perks.length > 0 ? `+ ${perks.join(" + ")}` : "Squad Value Bundle";
 
   return new ImageResponse(
     (
@@ -32,7 +50,7 @@ export default async function BundleOgImage(props: {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
             <div style={{ width: "16px", height: "16px", borderRadius: "999px", background: "#fcac09" }} />
-            <span style={{ fontSize: "30px", fontWeight: 800 }}>spotaya</span>
+            <span style={{ fontSize: "30px", fontWeight: 800 }}>{storeName}</span>
           </div>
           <div
             style={{
@@ -60,11 +78,7 @@ export default async function BundleOgImage(props: {
           {priceText && (
             <span style={{ fontSize: "48px", fontWeight: 800, color: "#fcac09" }}>{priceText}</span>
           )}
-          <span style={{ fontSize: "22px", color: "#34d399", fontWeight: 700 }}>
-            {bundle?.unlocksTrunkOrganizer
-              ? "+ Free Party Game + Free Trunk Organizer"
-              : "+ Free Party Game Included"}
-          </span>
+          <span style={{ fontSize: "22px", color: "#34d399", fontWeight: 700 }}>{perksLabel}</span>
         </div>
       </div>
     ),

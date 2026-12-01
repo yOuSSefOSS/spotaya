@@ -27,7 +27,7 @@ export default async function TrackPage(props: PageProps<"/[locale]/track">) {
     <div className="mx-auto max-w-2xl px-4 sm:px-6 py-10 sm:py-16 space-y-7 sm:space-y-8">
       <div className="space-y-2">
         <p className="text-xs font-bold uppercase tracking-[0.18em] text-pine-text">
-          {locale === "ar" ? "حالة الأوردر" : "ORDER LOOKUP"}
+          {dict.track.eyebrow}
         </p>
         <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-ink">
           {dict.track.title}

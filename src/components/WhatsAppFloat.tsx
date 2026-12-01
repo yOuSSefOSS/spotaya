@@ -3,20 +3,30 @@
 import type { Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n";
 import { whatsappLink } from "@/lib/format";
+import { renderWhatsAppTemplate } from "@/lib/whatsapp-templates";
 
 /**
- * Minimal, compact, unobtrusive floating WhatsApp button (client decision).
- * Automatically respects iOS safe-area-inset-bottom and lifts above sticky mobile CTA bars.
+ * Minimal, compact, unobtrusive floating WhatsApp button.
+ * Respects iOS safe-area-inset-bottom, lifts above sticky mobile CTA bars & mobile dock,
+ * and uses the admin's customizable default greeting message from Settings.
  */
 export function WhatsAppFloat({
   locale,
   whatsappNumber,
+  storeName = "spotaya",
+  customMessage,
 }: {
   locale: Locale;
   whatsappNumber: string;
+  storeName?: string;
+  customMessage?: string;
 }) {
   const dict = getDictionary(locale);
-  const href = whatsappLink(whatsappNumber, dict.whatsapp.hello);
+  const resolvedMessage = renderWhatsAppTemplate(
+    customMessage?.trim() || dict.whatsapp.hello,
+    { store_name: storeName },
+  );
+  const href = whatsappLink(whatsappNumber, resolvedMessage);
 
   return (
     <a

@@ -1,6 +1,13 @@
 import type { Order, OrderItem, StoreSettings } from "@/db/schema";
 import { formatMoney, whatsappLink } from "./format";
 import { getSiteUrl } from "./site";
+import {
+  buildOrderTemplateVars,
+  getDefaultAdminWhatsAppPreset,
+  isSurpriseGiftOrderItem,
+  renderWhatsAppTemplate,
+  selectAdminWhatsAppTemplate,
+} from "./whatsapp-templates";
 
 function escapeHtml(input: string): string {
   return input
@@ -24,19 +31,33 @@ function summarizeItemsText(items: OrderItem[]): string {
     .join("\n");
 }
 
-async function sendTelegramOrderAlert(order: Order, items: OrderItem[]): Promise<void> {
+async function sendTelegramOrderAlert(
+  order: Order,
+  items: OrderItem[],
+  settings: StoreSettings,
+): Promise<void> {
   const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
   const chatId = process.env.TELEGRAM_CHAT_ID?.trim();
   if (!token || !chatId) return;
 
   const siteUrl = getSiteUrl();
+  const storeName = settings.storeName || "spotaya";
   const customerIntlPhone = `20${order.phone.replace(/^0/, "")}`;
-  const waHref = whatsappLink(
-    customerIntlPhone,
-    order.locale === "ar"
-      ? `أهلاً ${order.customerName}! بخصوص طلبك من spotaya رقم ${order.number}`
-      : `Hi ${order.customerName}! Regarding your spotaya order ${order.number}`,
+  const orderLocale = order.locale === "ar" ? "ar" : "en";
+  const receiptUrl = `${siteUrl}/${orderLocale}/orders/${encodeURIComponent(order.number)}?token=${encodeURIComponent(order.accessToken)}`;
+  const waTemplate = selectAdminWhatsAppTemplate(
+    getDefaultAdminWhatsAppPreset(order),
+    settings,
+    orderLocale,
   );
+  const waText = renderWhatsAppTemplate(
+    waTemplate,
+    buildOrderTemplateVars({ ...order, items }, settings, orderLocale, {
+      receiptUrl,
+      hideSurpriseGameName: true,
+    }),
+  );
+  const waHref = whatsappLink(customerIntlPhone, waText);
 
   const badge =
     order.status === "pending_whatsapp"
@@ -46,7 +67,7 @@ async function sendTelegramOrderAlert(order: Order, items: OrderItem[]): Promise
         : "✅ Direct COD Ready";
 
   const lines = [
-    `🏕️ <b>New spotaya Order: ${escapeHtml(order.number)}</b>`,
+    `🏕️ <b>New ${escapeHtml(storeName)} Order: ${escapeHtml(order.number)}</b>`,
     badge,
     "",
     `👤 <b>${escapeHtml(order.customerName)}</b> · <code>${escapeHtml(order.phone)}</code>`,
@@ -121,13 +142,20 @@ async function sendCustomerConfirmationEmail(
   const receiptUrl = `${siteUrl}/${locale}/orders/${encodeURIComponent(order.number)}?token=${encodeURIComponent(order.accessToken)}`;
   const totalStr = formatMoney(order.total, locale);
 
+  const storeName = settings.storeName || "spotaya";
   const itemsHtml = items
     .map((item) => {
+      const displayName =
+        isSurpriseGiftOrderItem(item)
+          ? isAr
+            ? "لعبة مفاجأة من اختيارنا"
+            : "Mystery Party Game (team's pick)"
+          : item.name;
       const label =
         item.kind === "gift"
-          ? `${isAr ? "[هدية]" : "[FREE GIFT]"} ${escapeHtml(item.name)}`
-          : `${item.quantity}× ${escapeHtml(item.name)}${item.variantName ? ` — ${escapeHtml(item.variantName)}` : ""}`;
-      const price = item.kind === "gift" ? (isAr ? "ببلاش" : "Free") : formatMoney(item.lineTotal, locale);
+          ? `${isAr ? "[هدية]" : "[FREE GIFT]"} ${escapeHtml(displayName)}`
+          : `${item.quantity}× ${escapeHtml(displayName)}${item.variantName ? ` — ${escapeHtml(item.variantName)}` : ""}`;
+      const price = item.kind === "gift" ? (isAr ? "هدية" : "Free") : formatMoney(item.lineTotal, locale);
       return `<tr><td style="padding:8px 0;border-bottom:1px solid #e5e7eb">${label}</td><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;text-align:right;font-weight:700">${escapeHtml(price)}</td></tr>`;
     })
     .join("");
@@ -135,21 +163,21 @@ async function sendCustomerConfirmationEmail(
   const nextStep =
     order.status === "pending_whatsapp"
       ? isAr
-        ? `لأن طلبك فوق ${formatMoney(order.codDirectMaxSnapshot, "ar")}، فريقنا بيأكده معاك على واتساب قبل الشحن.`
+        ? `عشان أوردرك فوق ${formatMoney(order.codDirectMaxSnapshot, "ar")}، هنأكده معاك بسرعة على واتساب قبل ما نشحن.`
         : `Because your order is above ${formatMoney(order.codDirectMaxSnapshot, "en")}, our team will confirm it with you on WhatsApp before shipping.`
       : order.status === "awaiting_payment"
         ? isAr
-          ? `حوّل ${totalStr} على InstaPay (${escapeHtml(settings.instapayHandle)}) وابعتلنا سكرين التحويل على واتساب.`
+          ? `حوّل ${totalStr} على InstaPay (${escapeHtml(settings.instapayHandle)}) وابعتلنا سكرين التحويل على واتساب وهنجهّزه على طول.`
           : `Transfer ${totalStr} via InstaPay (${escapeHtml(settings.instapayHandle)}) and send us the screenshot on WhatsApp.`
         : isAr
-          ? `إحنا شغالين على طلبك وهنكلمك نأكد قبل الشحن. جهّز ${totalStr} للمندوب.`
+          ? `أوردرك معانا وبنجهّزهولك — هنكلمك قبل ما المندوب يطلع. جهّز ${totalStr} عند الاستلام.`
           : `We're on it and will call you to confirm before shipping. Keep ${totalStr} ready for the courier.`;
 
   const html = `
     <div dir="${isAr ? "rtl" : "ltr"}" style="font-family:system-ui,-apple-system,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#0b130f">
-      <h2 style="color:#0b5d32;margin:0 0 8px">spotaya</h2>
-      <h1 style="font-size:22px;margin:0 0 12px">${isAr ? "طلبك اتسجل — شكراً!" : "Order placed — thank you!"}</h1>
-      <p style="margin:0 0 16px;color:#4b5a52">${isAr ? "رقم الطلب" : "Order number"}: <strong>${escapeHtml(order.number)}</strong></p>
+      <h2 style="color:#0b5d32;margin:0 0 8px">${escapeHtml(storeName)}</h2>
+      <h1 style="font-size:22px;margin:0 0 12px">${isAr ? "أوردرك اتسجل بنجاح — منوّرنا!" : "Order placed — thank you!"}</h1>
+      <p style="margin:0 0 16px;color:#4b5a52">${isAr ? "رقم الأوردر" : "Order number"}: <strong>${escapeHtml(order.number)}</strong></p>
       <div style="background:#f6f6f1;border:1px solid #e1e0d5;border-radius:12px;padding:14px;margin-bottom:18px;font-size:14px">
         ${nextStep}
       </div>
@@ -161,26 +189,31 @@ async function sendCustomerConfirmationEmail(
         ${escapeHtml(order.address)}, ${escapeHtml(order.city)}, ${escapeHtml(order.governorateName)}
       </p>
       <a href="${receiptUrl}" style="display:inline-block;background:#0b5d32;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:999px;font-weight:700;font-size:14px">
-        ${isAr ? "افتح إيصال الطلب" : "View Order Receipt"}
+        ${isAr ? "شوف إيصال الأوردر" : "View Order Receipt"}
       </a>
     </div>
   `;
 
   await sendResendEmail({
     to: order.email,
-    subject: isAr ? `تأكيد طلبك من spotaya — ${order.number}` : `Your spotaya order ${order.number}`,
+    subject: isAr ? `أوردرك من ${storeName} — ${order.number}` : `Your ${storeName} order ${order.number}`,
     html,
   });
 }
 
-async function sendAdminAlertEmail(order: Order, items: OrderItem[]): Promise<void> {
+async function sendAdminAlertEmail(
+  order: Order,
+  items: OrderItem[],
+  settings: StoreSettings,
+): Promise<void> {
   const adminEmail = process.env.ORDER_ALERT_EMAIL?.trim();
   if (!adminEmail || !process.env.RESEND_API_KEY?.trim()) return;
 
   const siteUrl = getSiteUrl();
+  const storeName = settings.storeName || "spotaya";
   const html = `
     <div style="font-family:system-ui,-apple-system,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#0b130f">
-      <h2 style="margin:0 0 8px;color:#0b5d32">New spotaya Order: ${escapeHtml(order.number)}</h2>
+      <h2 style="margin:0 0 8px;color:#0b5d32">New ${escapeHtml(storeName)} Order: ${escapeHtml(order.number)}</h2>
       <p style="margin:0 0 12px"><strong>Status:</strong> ${escapeHtml(order.status)} · <strong>Payment:</strong> ${escapeHtml(order.paymentMethod.toUpperCase())}</p>
       <p style="margin:0 0 12px">
         <strong>${escapeHtml(order.customerName)}</strong> (${escapeHtml(order.phone)})<br/>
@@ -194,7 +227,7 @@ async function sendAdminAlertEmail(order: Order, items: OrderItem[]): Promise<vo
 
   await sendResendEmail({
     to: adminEmail,
-    subject: `[spotaya] New Order ${order.number} — ${formatMoney(order.total, "en")} (${order.paymentMethod.toUpperCase()})`,
+    subject: `[${storeName}] New Order ${order.number} — ${formatMoney(order.total, "en")} (${order.paymentMethod.toUpperCase()})`,
     html,
   });
 }
@@ -209,8 +242,8 @@ export async function notifyNewOrder(
   settings: StoreSettings,
 ): Promise<void> {
   await Promise.allSettled([
-    sendTelegramOrderAlert(order, items),
+    sendTelegramOrderAlert(order, items, settings),
     sendCustomerConfirmationEmail(order, items, settings),
-    sendAdminAlertEmail(order, items),
+    sendAdminAlertEmail(order, items, settings),
   ]);
 }

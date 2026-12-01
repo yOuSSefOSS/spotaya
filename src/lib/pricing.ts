@@ -15,6 +15,7 @@ import type {
   PricedLine,
   PromoEvaluation,
 } from "./cart-types";
+import { deriveBundleVisualHints, resolveOrganizerProduct } from "./catalog-relations";
 
 export type ProductWithVariants = Product & {
   variants: ProductVariant[];
@@ -253,6 +254,8 @@ export function priceCart(input: PricingInput, ctx: PricingContext): PricedCart 
       }
     }
 
+    const bundleVisual = deriveBundleVisualHints(bundle, ctx.products);
+
     lines.push({
       key: item.key,
       kind: "bundle",
@@ -265,6 +268,9 @@ export function priceCart(input: PricingInput, ctx: PricingContext): PricedCart 
       lineTotal: issue ? 0 : lineTotal,
       returnable: anyReturnable,
       unlocksTrunkOrganizer: bundle.unlocksTrunkOrganizer,
+      bundleVisualKind: bundleVisual.visualKind,
+      bundleIsPro: bundleVisual.isPro,
+      bundleGameBoxName: bundleVisual.gameBoxName,
       components,
       issue,
     });
@@ -281,8 +287,9 @@ export function priceCart(input: PricingInput, ctx: PricingContext): PricedCart 
       ? autoDiscountThreshold + 1 - subtotal
       : 0;
 
-  // Promo evaluation (non-stacking: best discount wins)
-  const rawCode = input.promoCode?.trim().toUpperCase() || null;
+  // Promo evaluation (non-stacking: best discount wins; skipped when promo codes are disabled)
+  const promoEnabled = ctx.settings.promoCodesEnabled !== false;
+  const rawCode = promoEnabled ? input.promoCode?.trim().toUpperCase() || null : null;
   let promoEval: PromoEvaluation = { code: null, status: "none", discount: 0 };
   let autoDiscount = autoRaw;
   let promoDiscount = 0;
@@ -360,8 +367,10 @@ export function priceCart(input: PricingInput, ctx: PricingContext): PricedCart 
     const chosen = requested ?? availableFreeGames[0];
     const gameProduct = productById.get(chosen.productId)!;
     const gameVariant = gameProduct.variants.find((v) => v.id === chosen.variantId)!;
+    const surpriseAllowed = ctx.settings.surpriseMeGiftEnabled !== false;
+    const isAutoAssigned = !requested && surpriseAllowed;
 
-    selectedFreeGameId = requested ? requested.productId : null;
+    selectedFreeGameId = requested ? requested.productId : isAutoAssigned ? null : chosen.productId;
     addDemand(gameVariant.id, 1);
 
     gifts.push({
@@ -376,14 +385,12 @@ export function priceCart(input: PricingInput, ctx: PricingContext): PricedCart 
       accentHex: gameVariant.accentHex,
       pattern: gameVariant.pattern,
       imageUrl: gameVariant.imageUrl ?? gameProduct.imageUrl ?? null,
-      autoAssigned: !requested,
+      autoAssigned: isAutoAssigned,
     });
   }
 
   if (trunkOrganizerUnlocked) {
-    const organizer =
-      ctx.products.find((p) => p.active && p.giftOnly && p.slug === "trunk-organizer-box") ??
-      ctx.products.find((p) => p.active && p.giftOnly);
+    const organizer = resolveOrganizerProduct(ctx.products, ctx.settings);
 
     const orgVariant = organizer?.variants.find(
       (v) => v.active && v.stock - (variantDemand.get(v.id) ?? 0) >= 1,
@@ -410,7 +417,10 @@ export function priceCart(input: PricingInput, ctx: PricingContext): PricedCart 
   }
 
   const activeGov = ctx.governorate && ctx.governorate.active ? ctx.governorate : null;
-  const shippingFee = activeGov ? activeGov.fee : null;
+  const freeShippingThreshold = Math.max(0, ctx.settings.freeShippingThreshold ?? 0);
+  const freeShippingApplied =
+    freeShippingThreshold > 0 && subtotal >= freeShippingThreshold && subtotal > 0;
+  const shippingFee = activeGov ? (freeShippingApplied ? 0 : activeGov.fee) : null;
   const discountedSubtotal = Math.max(0, subtotal - autoDiscount - promoDiscount);
   const total = discountedSubtotal + (shippingFee ?? 0);
   const requiresWhatsappForCod = subtotal > codDirectMax;
@@ -434,6 +444,8 @@ export function priceCart(input: PricingInput, ctx: PricingContext): PricedCart 
     promo: promoEval,
     promoDiscount,
     shippingFee,
+    freeShippingApplied,
+    freeShippingThreshold,
     governorate: activeGov
       ? {
           code: activeGov.code,

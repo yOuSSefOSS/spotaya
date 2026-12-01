@@ -5,8 +5,9 @@ import { Magnetic } from "@/components/motion/Magnetic";
 import { ShopClient } from "@/components/ShopClient";
 import type { Category } from "@/db/schema";
 import { isLocale, type Locale } from "@/i18n/config";
-import { getDictionary } from "@/i18n";
-import { getAllProductsWithVariants } from "@/lib/catalog";
+import { fmt, getDictionary } from "@/i18n";
+import { getAllProductsWithVariants, getBundles, getStoreSettings } from "@/lib/catalog";
+import { deriveCatalogMeta } from "@/lib/catalog-relations";
 
 const BASE_CATEGORIES: Array<"all" | Category> = [
   "all",
@@ -37,10 +38,14 @@ export default async function ShopPage(props: PageProps<"/[locale]/shop">) {
   if (!isLocale(locale)) notFound();
 
   const dict = getDictionary(locale);
-  const allProducts = await getAllProductsWithVariants({
-    activeOnly: true,
-    includeGiftOnly: false,
-  });
+  const [allProductsWithGifts, allBundles, settings] = await Promise.all([
+    getAllProductsWithVariants({ activeOnly: true, includeGiftOnly: true }),
+    getBundles({ activeOnly: true }),
+    getStoreSettings(),
+  ]);
+
+  const catalogMeta = deriveCatalogMeta(allProductsWithGifts, allBundles, settings);
+  const allProducts = allProductsWithGifts.filter((p) => !p.giftOnly);
 
   const hasAccessories = allProducts.some((p) => p.category === "accessories");
   const categories: Array<"all" | Category> = hasAccessories
@@ -70,22 +75,29 @@ export default async function ShopPage(props: PageProps<"/[locale]/shop">) {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1.5">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-pine-text">
-            {locale === "ar" ? "تشكيلة الشنطة" : "TRUNK COLLECTION"}
+            {dict.shop.eyebrow}
           </p>
           <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-ink">
             {dict.shop.title}
           </h1>
           <p className="text-sm sm:text-base text-ink-muted">{dict.shop.subtitle}</p>
         </div>
-        <Magnetic strength={0.2}>
-          <Link
-            href={`/${locale}/compare`}
-            className="inline-flex min-h-[44px] items-center gap-2 self-start sm:self-auto rounded-full border border-pine/40 bg-surface px-5 py-2.5 text-xs font-bold text-pine-text hover:bg-pine hover:text-white hover:border-pine transition-all shadow-xs"
-          >
-            <span>{dict.home.compareCta}</span>
-            <span aria-hidden="true">{locale === "ar" ? "←" : "→"}</span>
-          </Link>
-        </Magnetic>
+        {settings.showChairComparison !== false && (
+          <Magnetic strength={0.2}>
+            <Link
+              href={`/${locale}/compare`}
+              className="inline-flex min-h-[44px] items-center gap-2 self-start sm:self-auto rounded-full border border-pine/40 bg-surface px-5 py-2.5 text-xs font-bold text-pine-text hover:bg-pine hover:text-white hover:border-pine transition-all shadow-xs"
+            >
+              <span>
+                {fmt(dict.home.compareCta, {
+                  everyday: catalogMeta.everydayChairShortName,
+                  pro: catalogMeta.proChairShortName,
+                })}
+              </span>
+              <span aria-hidden="true">{locale === "ar" ? "←" : "→"}</span>
+            </Link>
+          </Magnetic>
+        )}
       </div>
 
       <ShopClient
@@ -93,6 +105,8 @@ export default async function ShopPage(props: PageProps<"/[locale]/shop">) {
         tabs={tabs}
         selectedCategory={selectedCategory}
         locale={locale}
+        showPlaceholderNote={settings.showPlaceholderPhotoNote !== false}
+        lowStockThreshold={settings.lowStockBadgeThreshold ?? 5}
       />
     </div>
   );

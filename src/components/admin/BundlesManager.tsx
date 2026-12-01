@@ -3,6 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Bundle, BundleSlot, Season } from "@/db/schema";
+import {
+  resolveOrganizerProduct,
+  summarizeBundleIncludedProducts,
+} from "@/lib/catalog-relations";
 import { formatMoney } from "@/lib/format";
 import type { ProductWithVariants } from "@/lib/pricing";
 
@@ -23,9 +27,15 @@ function nextSlotKey(existing: BundleSlot[]): string {
 export function BundlesManager({
   initialBundles,
   products,
+  trunkOrganizerProductId = null,
+  freeGameEnabled = true,
+  trunkOrganizerEnabled = true,
 }: {
   initialBundles: Bundle[];
   products: ProductWithVariants[];
+  trunkOrganizerProductId?: number | null;
+  freeGameEnabled?: boolean;
+  trunkOrganizerEnabled?: boolean;
 }) {
   const router = useRouter();
   const [bundles, setBundles] = useState(initialBundles);
@@ -49,6 +59,8 @@ export function BundlesManager({
 
   const purchasableProducts = products.filter((p) => !p.giftOnly);
   const purchasableIds = new Set(purchasableProducts.map((p) => p.id));
+  const organizerProductName =
+    resolveOrganizerProduct(products, { trunkOrganizerProductId })?.name ?? "Trunk Organizer Box";
 
   const reload = async () => {
     const res = await fetch("/api/admin/bundles");
@@ -207,7 +219,7 @@ export function BundlesManager({
         <div>
           <h1 className="text-2xl font-extrabold text-ink">Bundles</h1>
           <p className="text-xs text-ink-muted">
-            Every bundle unlocks a free party game. Toggle &ldquo;Unlocks Trunk Organizer&rdquo; for 4-chair + table kits.
+            Every bundle unlocks a free party game. Toggle &ldquo;Unlocks Free {organizerProductName}&rdquo; for flagship kits.
           </p>
         </div>
         <button
@@ -322,7 +334,7 @@ export function BundlesManager({
                 onChange={(e) => setUnlocksTrunkOrganizer(e.target.checked)}
                 className="accent-pine"
               />
-              Unlocks Free Trunk Organizer Box
+              Unlocks Free {organizerProductName}
             </label>
             <label className="inline-flex items-center gap-1.5">
               <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} className="accent-pine" />
@@ -453,45 +465,64 @@ export function BundlesManager({
       )}
 
       <div className="grid gap-4 md:grid-cols-2">
-        {bundles.map((b) => (
-          <div key={b.id} className="surface-card rounded-3xl p-5 space-y-3">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-extrabold text-ink">{b.name}</h3>
-                <p className="text-xs text-ink-muted">
-                  {formatMoney(b.price, "en")} · {b.slots.length} slots
-                </p>
+        {bundles.map((b) => {
+          const included = summarizeBundleIncludedProducts(b, products);
+          return (
+            <div key={b.id} className="surface-card rounded-3xl p-5 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-extrabold text-ink">{b.name}</h3>
+                  <p className="text-xs text-ink-muted">
+                    {formatMoney(b.price, "en")} · {b.slots.length} slots
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openEdit(b)}
+                    className="rounded-full bg-ink px-3.5 py-1.5 text-xs font-bold text-ink-inv hover:bg-pine hover:text-white transition-colors"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void removeBundle(b.id)}
+                    className="rounded-full border border-red-500/35 px-3 py-1.5 text-xs font-bold text-red-500 hover:bg-red-500/10 transition-colors"
+                  >
+                    Delete
+                  </button>
+                </div>
               </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => openEdit(b)}
-                  className="rounded-full bg-ink px-3.5 py-1.5 text-xs font-bold text-ink-inv hover:bg-pine hover:text-white transition-colors"
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void removeBundle(b.id)}
-                  className="rounded-full border border-red-500/35 px-3 py-1.5 text-xs font-bold text-red-500 hover:bg-red-500/10 transition-colors"
-                >
-                  Delete
-                </button>
+              {included.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold text-ink-muted">
+                  {included.map((inc) => (
+                    <span
+                      key={inc.productId}
+                      className="rounded-full border border-line bg-canvas px-2.5 py-0.5"
+                    >
+                      {inc.count}× {inc.name}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
+                {freeGameEnabled && (
+                  <span className="rounded-full bg-pine/15 px-2.5 py-0.5 text-pine-text">
+                    + Free Party Game
+                  </span>
+                )}
+                {b.unlocksTrunkOrganizer && trunkOrganizerEnabled && (
+                  <span className="rounded-full bg-ochre/20 px-2.5 py-0.5 text-ochre-dark">
+                    + Free {organizerProductName}
+                  </span>
+                )}
+                {!b.active && (
+                  <span className="rounded-full bg-red-500/15 px-2.5 py-0.5 text-red-500">Hidden</span>
+                )}
               </div>
             </div>
-            <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
-              <span className="rounded-full bg-pine/15 px-2.5 py-0.5 text-pine-text">+ Free Party Game</span>
-              {b.unlocksTrunkOrganizer && (
-                <span className="rounded-full bg-ochre/20 px-2.5 py-0.5 text-ochre-dark">
-                  + Free Trunk Organizer
-                </span>
-              )}
-              {!b.active && (
-                <span className="rounded-full bg-red-500/15 px-2.5 py-0.5 text-red-500">Hidden</span>
-              )}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

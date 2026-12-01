@@ -1,9 +1,19 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { OrderDetailEditor } from "@/components/admin/OrderDetailEditor";
+import { OrderWhatsAppComposer } from "@/components/admin/OrderWhatsAppComposer";
 import { isAdminAuthenticated } from "@/lib/admin-auth";
+import { getStoreSettings } from "@/lib/catalog";
 import { formatDate, formatMoney, whatsappLink } from "@/lib/format";
 import { getOrderById } from "@/lib/orders";
+import { getSiteUrl } from "@/lib/site";
+import {
+  buildOrderTemplateVars,
+  getDefaultAdminWhatsAppPreset,
+  isSurpriseGiftOrderItem,
+  renderWhatsAppTemplate,
+  selectAdminWhatsAppTemplate,
+} from "@/lib/whatsapp-templates";
 
 export default async function AdminOrderDetailPage(props: PageProps<"/admin/orders/[id]">) {
   if (!(await isAdminAuthenticated())) {
@@ -14,14 +24,28 @@ export default async function AdminOrderDetailPage(props: PageProps<"/admin/orde
   const numId = Number(id);
   if (!Number.isInteger(numId) || numId <= 0) notFound();
 
-  const order = await getOrderById(numId);
+  const [order, settings] = await Promise.all([
+    getOrderById(numId),
+    getStoreSettings(undefined, { fresh: true }),
+  ]);
   if (!order) notFound();
 
   const customerIntlPhone = `20${order.phone.replace(/^0/, "")}`;
-  const isArCustomer = order.locale === "ar";
-  const customerWaMessage = isArCustomer
-    ? `أهلاً ${order.customerName}! بخصوص طلبك من spotaya رقم ${order.number} (${formatMoney(order.total, "ar")}): `
-    : `Hi ${order.customerName}! Regarding your spotaya order ${order.number} (${formatMoney(order.total, "en")}): `;
+  const orderLocale = order.locale === "ar" ? "ar" : "en";
+  const receiptUrl = `${getSiteUrl()}/${orderLocale}/orders/${encodeURIComponent(order.number)}?token=${encodeURIComponent(order.accessToken)}`;
+
+  const defaultTemplate = selectAdminWhatsAppTemplate(
+    getDefaultAdminWhatsAppPreset(order),
+    settings,
+    orderLocale,
+  );
+  const customerWaMessage = renderWhatsAppTemplate(
+    defaultTemplate,
+    buildOrderTemplateVars(order, settings, orderLocale, {
+      receiptUrl,
+      hideSurpriseGameName: true,
+    }),
+  );
   const customerWaHref = whatsappLink(customerIntlPhone, customerWaMessage);
 
   return (
@@ -59,7 +83,7 @@ export default async function AdminOrderDetailPage(props: PageProps<"/admin/orde
             rel="noreferrer"
             className="glare-btn rounded-full bg-[#167D42] px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-[#167D42]/25 hover:bg-[#126635]"
           >
-            WhatsApp Customer ({isArCustomer ? "AR" : "EN"}) ↗
+            WhatsApp Customer ({orderLocale.toUpperCase()}) ↗
           </a>
         </div>
       </div>
@@ -76,38 +100,46 @@ export default async function AdminOrderDetailPage(props: PageProps<"/admin/orde
           <div className="surface-card rounded-3xl p-5 sm:p-6 space-y-4">
             <h2 className="text-base font-extrabold text-ink">Items</h2>
             <ul className="divide-y divide-line text-sm">
-              {order.items.map((item) => (
-                <li key={item.id} className="py-3 first:pt-0 space-y-1">
-                  <div className="flex justify-between gap-2">
-                    <div>
-                      <span className="font-bold text-ink">
-                        {item.kind === "gift" ? "[FREE GIFT] " : `${item.quantity}× `}
-                        {item.name}
-                      </span>
-                      {item.variantName && item.kind !== "gift" && (
-                        <span className="text-ink-muted"> — {item.variantName}</span>
-                      )}
-                      {item.returnable && (
-                        <span className="ms-2 rounded-full bg-pine/15 px-2 py-0.5 text-[10px] font-bold text-pine-text">
-                          Returnable
+              {order.items.map((item) => {
+                const isSurprise = isSurpriseGiftOrderItem(item);
+                return (
+                  <li key={item.id} className="py-3 first:pt-0 space-y-1">
+                    <div className="flex justify-between gap-2">
+                      <div>
+                        <span className="font-bold text-ink">
+                          {item.kind === "gift" ? "[FREE GIFT] " : `${item.quantity}× `}
+                          {item.name}
                         </span>
-                      )}
+                        {item.variantName && item.kind !== "gift" && (
+                          <span className="text-ink-muted"> — {item.variantName}</span>
+                        )}
+                        {isSurprise && (
+                          <span className="ms-2 rounded-full bg-ochre/20 px-2 py-0.5 text-[10px] font-bold text-ochre-dark">
+                            Surprise Pick (pack this)
+                          </span>
+                        )}
+                        {item.returnable && (
+                          <span className="ms-2 rounded-full bg-pine/15 px-2 py-0.5 text-[10px] font-bold text-pine-text">
+                            Returnable
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-extrabold text-ink shrink-0">
+                        {item.kind === "gift" ? "FREE" : formatMoney(item.lineTotal, "en")}
+                      </span>
                     </div>
-                    <span className="font-extrabold text-ink shrink-0">
-                      {item.kind === "gift" ? "FREE" : formatMoney(item.lineTotal, "en")}
-                    </span>
-                  </div>
-                  {item.components && item.components.length > 0 && (
-                    <ul className="ps-4 text-xs text-ink-muted list-disc">
-                      {item.components.map((c, idx) => (
-                        <li key={idx}>
-                          {c.slotLabel}: {c.productName} ({c.variantName})
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </li>
-              ))}
+                    {item.components && item.components.length > 0 && (
+                      <ul className="ps-4 text-xs text-ink-muted list-disc">
+                        {item.components.map((c, idx) => (
+                          <li key={idx}>
+                            {c.slotLabel}: {c.productName} ({c.variantName})
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
 
             <div className="space-y-1.5 border-t border-line pt-4 text-sm">
@@ -158,6 +190,9 @@ export default async function AdminOrderDetailPage(props: PageProps<"/admin/orde
               </p>
             )}
           </div>
+
+          {/* Live WhatsApp Composer powered by Settings Templates */}
+          <OrderWhatsAppComposer order={order} settings={settings} receiptUrl={receiptUrl} />
         </div>
 
         <div className="lg:col-span-5">

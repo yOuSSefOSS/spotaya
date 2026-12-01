@@ -52,6 +52,9 @@ export type PricedLine = {
   lineTotal: number;
   returnable: boolean;
   unlocksTrunkOrganizer?: boolean;
+  bundleVisualKind?: "chairs_table" | "cozy_kit";
+  bundleIsPro?: boolean;
+  bundleGameBoxName?: string;
   components?: OrderItemComponent[];
   issue?: CartIssue;
 };
@@ -119,6 +122,8 @@ export type PricedCart = {
   promo: PromoEvaluation;
   promoDiscount: number;
   shippingFee: number | null;
+  freeShippingApplied: boolean;
+  freeShippingThreshold: number;
   governorate: {
     code: string;
     nameEn: string;

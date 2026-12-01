@@ -6,6 +6,7 @@ import { isAdminAuthenticated } from "@/lib/admin-auth";
 import { getStoreSettings } from "@/lib/catalog";
 import { formatDate, formatMoney } from "@/lib/format";
 import { getOrderById } from "@/lib/orders";
+import { isSurpriseGiftOrderItem } from "@/lib/whatsapp-templates";
 
 export default async function AdminOrderPackingSlipPage(
   props: PageProps<"/admin/orders/[id]/packing-slip">,
@@ -179,6 +180,7 @@ export default async function AdminOrderPackingSlipPage(
                       {item.kind === "gift" ? "[FREE GIFT] " : ""}
                       {item.name}
                       {item.variantName && item.kind !== "gift" ? ` — ${item.variantName}` : ""}
+                      {isSurpriseGiftOrderItem(item) ? " (Surprise Pick)" : ""}
                     </p>
                     {item.components && item.components.length > 0 && (
                       <ul className="ps-4 list-disc text-[11px] text-black/75 space-y-0.5">
@@ -207,7 +209,7 @@ export default async function AdminOrderPackingSlipPage(
         {/* Financial Summary */}
         <footer className="flex flex-wrap items-end justify-between gap-4 border-t border-black/15 pt-4 text-xs">
           <div className="space-y-1 text-[11px] text-black/60 max-w-sm">
-            <p className="font-bold text-black">Thank you for choosing spotaya!</p>
+            <p className="font-bold text-black">Thank you for choosing {settings.storeName || "spotaya"}!</p>
             <p>
               Returns apply to chairs &amp; tables within {settings.returnWindowDays} days if unused.
               Need help? Message us on WhatsApp: +{settings.whatsappNumber}

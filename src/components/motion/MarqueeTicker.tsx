@@ -6,6 +6,10 @@ export function MarqueeTicker({
   autoDiscountThreshold,
   freeGameEnabled = true,
   trunkOrganizerEnabled = true,
+  organizerBundleName = "Squad Trunk Kit",
+  organizerProductName = "Trunk Organizer Box",
+  freeShippingThresholdText,
+  paymentText,
   shippingCoverageText,
 }: {
   locale: Locale;
@@ -13,18 +17,27 @@ export function MarqueeTicker({
   autoDiscountThreshold: string;
   freeGameEnabled?: boolean;
   trunkOrganizerEnabled?: boolean;
+  organizerBundleName?: string;
+  organizerProductName?: string;
+  freeShippingThresholdText?: string | null;
+  paymentText?: string;
   shippingCoverageText?: string;
 }) {
   const items: string[] =
     locale === "ar"
       ? [
-          "اركن · افتح الشنطة · افرد · اقعد",
+          "اركن · افتح الشنطة · افرد · عيش القعدة",
           ...(autoDiscountPercent > 0
-            ? [`خصم ${autoDiscountPercent}% تلقائي فوق ${autoDiscountThreshold}`]
+            ? [`خصم ${autoDiscountPercent}% تلقائي على أي أوردر فوق ${autoDiscountThreshold}`]
             : []),
-          ...(freeGameEnabled ? ["كل باندل معاه لعبة جماعية هدية"] : []),
-          ...(trunkOrganizerEnabled ? ["باندل Squad Trunk Kit معاه منظم شنطة هدية"] : []),
-          "الدفع عند الاستلام أو InstaPay",
+          ...(freeShippingThresholdText
+            ? [`شحن مجاني للأوردرات من أول ${freeShippingThresholdText}`]
+            : []),
+          ...(freeGameEnabled ? ["أي باندل معاه لعبة كروت هدية"] : []),
+          ...(trunkOrganizerEnabled
+            ? [`${organizerBundleName} معاه ${organizerProductName} هدية`]
+            : []),
+          paymentText || "الدفع عند الاستلام أو InstaPay",
           shippingCoverageText || "توصيل لمحافظات شمال مصر",
         ]
       : [
@@ -32,9 +45,14 @@ export function MarqueeTicker({
           ...(autoDiscountPercent > 0
             ? [`AUTO ${autoDiscountPercent}% OFF OVER ${autoDiscountThreshold}`]
             : []),
+          ...(freeShippingThresholdText
+            ? [`FREE SHIPPING FROM ${freeShippingThresholdText}`]
+            : []),
           ...(freeGameEnabled ? ["EVERY BUNDLE UNLOCKS A FREE PARTY GAME"] : []),
-          ...(trunkOrganizerEnabled ? ["SQUAD TRUNK KIT UNLOCKS FREE TRUNK ORGANIZER"] : []),
-          "CASH ON DELIVERY & INSTAPAY",
+          ...(trunkOrganizerEnabled
+            ? [`${organizerBundleName.toUpperCase()} UNLOCKS FREE ${organizerProductName.toUpperCase()}`]
+            : []),
+          (paymentText || "CASH ON DELIVERY & INSTAPAY").toUpperCase(),
           shippingCoverageText || "DELIVERING ACROSS NORTH EGYPT",
         ];
 

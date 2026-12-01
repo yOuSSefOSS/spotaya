@@ -15,7 +15,13 @@ type Spark = {
  * React Bits "ClickSpark" global interactive feedback layer.
  * Fires tiny, crisp radiating amber/emerald micro-sparks when clicking buttons or links.
  */
-export function ClickSparkProvider({ children }: { children: ReactNode }) {
+export function ClickSparkProvider({
+  children,
+  enabled = true,
+}: {
+  children: ReactNode;
+  enabled?: boolean;
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const { theme } = useTheme();
   const themeRef = useRef(theme);
@@ -25,6 +31,7 @@ export function ClickSparkProvider({ children }: { children: ReactNode }) {
   }, [theme]);
 
   useEffect(() => {
+    if (!enabled) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -120,16 +127,18 @@ export function ClickSparkProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("resize", resize);
       window.removeEventListener("pointerdown", onPointerDown);
     };
-  }, []);
+  }, [enabled]);
 
   return (
     <>
       {children}
-      <canvas
-        ref={canvasRef}
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-[90] h-full w-full"
-      />
+      {enabled && (
+        <canvas
+          ref={canvasRef}
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[90] h-full w-full"
+        />
+      )}
     </>
   );
 }

@@ -9,6 +9,12 @@ import { fmt, getDictionary } from "@/i18n";
 import { getStoreSettings } from "@/lib/catalog";
 import { formatDate, formatMoney, whatsappLink } from "@/lib/format";
 import { getOrderByNumberAndToken } from "@/lib/orders";
+import { getSiteUrl } from "@/lib/site";
+import {
+  buildOrderTemplateVars,
+  isSurpriseGiftOrderItem,
+  renderWhatsAppTemplate,
+} from "@/lib/whatsapp-templates";
 
 export async function generateMetadata(props: {
   params: Promise<{ locale: string; number: string }>;
@@ -61,15 +67,31 @@ export default async function OrderConfirmationPage(
 
   const totalFormatted = formatMoney(order.total, locale);
   const codMaxFormatted = formatMoney(order.codDirectMaxSnapshot, locale);
+  const receiptUrl = `${getSiteUrl()}/${locale}/orders/${encodeURIComponent(order.number)}?token=${encodeURIComponent(order.accessToken)}`;
+  const templateVars = buildOrderTemplateVars(order, settings, locale, {
+    receiptUrl,
+    hideSurpriseGameName: true,
+  });
 
-  const whatsappConfirmMsg = fmt(dict.order.whatsappMessageConfirm, {
-    number: order.number,
-    amount: totalFormatted,
-  });
-  const whatsappInstapayMsg = fmt(dict.order.whatsappMessageInstapay, {
-    number: order.number,
-    amount: totalFormatted,
-  });
+  const confirmTemplate =
+    (locale === "ar"
+      ? settings.whatsappCustomerCodConfirmAr
+      : settings.whatsappCustomerCodConfirmEn)?.trim() ||
+    fmt(dict.order.whatsappMessageConfirm, {
+      number: order.number,
+      amount: totalFormatted,
+    });
+  const instapayTemplate =
+    (locale === "ar"
+      ? settings.whatsappCustomerInstapayAr
+      : settings.whatsappCustomerInstapayEn)?.trim() ||
+    fmt(dict.order.whatsappMessageInstapay, {
+      number: order.number,
+      amount: totalFormatted,
+    });
+
+  const whatsappConfirmMsg = renderWhatsAppTemplate(confirmTemplate, templateVars);
+  const whatsappInstapayMsg = renderWhatsAppTemplate(instapayTemplate, templateVars);
 
   const statusTone =
     order.status === "pending_whatsapp" || order.status === "awaiting_payment"
@@ -236,38 +258,42 @@ export default async function OrderConfirmationPage(
             {dict.order.items}
           </h2>
           <ul className="divide-y divide-line text-sm">
-            {order.items.map((item) => (
-              <li key={item.id} className="py-3 first:pt-0 space-y-1">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {item.kind === "gift" && (
-                        <span className="rounded-full bg-ochre/20 px-2 py-0.5 text-[10px] font-extrabold text-ochre-dark">
-                          {dict.order.gift}
+            {order.items.map((item) => {
+              const isSurprise = isSurpriseGiftOrderItem(item);
+              const displayName = isSurprise ? dict.gifts.surpriseGiftLabel : item.name;
+              return (
+                <li key={item.id} className="py-3 first:pt-0 space-y-1">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {item.kind === "gift" && (
+                          <span className="rounded-full bg-ochre/20 px-2 py-0.5 text-[10px] font-extrabold text-ochre-dark">
+                            {dict.order.gift}
+                          </span>
+                        )}
+                        <span className="font-bold text-ink" dir={isSurprise ? undefined : "ltr"}>
+                          {item.kind === "gift" ? displayName : `${item.quantity}× ${displayName}`}
+                          {item.variantName && item.kind !== "gift" ? ` — ${item.variantName}` : ""}
                         </span>
+                      </div>
+                      {item.components && item.components.length > 0 && (
+                        <p className="text-xs text-ink-muted">
+                          {item.components
+                            .map(
+                              (c) =>
+                                `${locale === "ar" && c.slotLabelAr ? c.slotLabelAr : c.slotLabel}: ${c.productName} (${c.variantName})`,
+                            )
+                            .join(" · ")}
+                        </p>
                       )}
-                      <span className="font-bold text-ink" dir="ltr">
-                        {item.quantity}× {item.name}
-                        {item.variantName && item.kind !== "gift" ? ` — ${item.variantName}` : ""}
-                      </span>
                     </div>
-                    {item.components && item.components.length > 0 && (
-                      <p className="text-xs text-ink-muted">
-                        {item.components
-                          .map(
-                            (c) =>
-                              `${locale === "ar" && c.slotLabelAr ? c.slotLabelAr : c.slotLabel}: ${c.variantName}`,
-                          )
-                          .join(" · ")}
-                      </p>
-                    )}
+                    <span className="font-extrabold text-ink shrink-0">
+                      {item.kind === "gift" ? dict.common.free : formatMoney(item.lineTotal, locale)}
+                    </span>
                   </div>
-                  <span className="font-extrabold text-ink shrink-0">
-                    {item.kind === "gift" ? dict.common.free : formatMoney(item.lineTotal, locale)}
-                  </span>
-                </div>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
         </div>
 
@@ -296,7 +322,9 @@ export default async function OrderConfirmationPage(
           )}
           <div className="flex justify-between text-ink-muted">
             <span>{dict.cart.shipping}</span>
-            <span className="font-bold text-ink">{formatMoney(order.shippingFee, locale)}</span>
+            <span className={`font-bold ${order.shippingFee === 0 ? "text-pine-text" : "text-ink"}`}>
+              {order.shippingFee === 0 ? dict.common.free : formatMoney(order.shippingFee, locale)}
+            </span>
           </div>
           <div className="flex justify-between border-t border-line pt-3 text-base font-extrabold text-ink">
             <span>{dict.cart.total}</span>

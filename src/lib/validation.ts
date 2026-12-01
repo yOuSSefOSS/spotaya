@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ORDER_SOURCES, ORDER_STATUSES, PAYMENT_STATUSES } from "@/db/schema";
+import { DEFAULT_SETTINGS } from "./settings-defaults";
 
 const safeExternalUrlSchema = z
   .string()
@@ -392,22 +393,183 @@ export const governorateUpdateSchema = z.object({
   active: z.boolean(),
 });
 
-export const storeSettingsSchema = z.object({
-  whatsappNumber: z.string().trim().min(6).max(20),
-  instapayHandle: z.string().trim().min(2).max(120),
-  instapayAccountName: z.string().trim().min(1).max(120),
-  instagramUrl: safeExternalUrlSchema,
-  tiktokUrl: safeExternalUrlSchema,
-  autoDiscountThreshold: z.number().int().min(0).max(1000000),
-  autoDiscountPercent: z.number().int().min(0).max(90),
-  codDirectMax: z.number().int().min(0).max(1000000),
-  activeSeason: z.enum(["core", "winter", "summer"]),
-  announcementEn: z.string().trim().max(240),
-  announcementAr: z.string().trim().max(240),
-  returnWindowDays: z.number().int().min(1).max(90),
-  freeGameEnabled: z.boolean(),
-  trunkOrganizerEnabled: z.boolean(),
-  metaPixelId: pixelIdSchema,
-  tiktokPixelId: pixelIdSchema,
-  gaMeasurementId: pixelIdSchema,
-});
+const safeRelativeOrExternalUrlSchema = z
+  .string()
+  .trim()
+  .max(300)
+  .refine(
+    (v) => {
+      if (v === "") return true;
+      if (v.startsWith("/") && !v.startsWith("//")) return true;
+      try {
+        const u = new URL(v);
+        return u.protocol === "http:" || u.protocol === "https:";
+      } catch {
+        return false;
+      }
+    },
+    { message: "Must be a relative /path or http(s):// URL" },
+  );
+
+const optionalEmailSchema = z
+  .string()
+  .trim()
+  .max(160)
+  .refine((v) => v === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), "Invalid email");
+
+const whatsappTemplateSchema = z.string().trim().max(2500);
+
+export const storeSettingsSchema = z
+  .object({
+    // Brand & Contact
+    storeName: z.string().trim().min(1).max(60).optional().default(DEFAULT_SETTINGS.storeName),
+    whatsappNumber: z.string().trim().min(6).max(20),
+    supportPhone: z.string().trim().max(30).optional().default(DEFAULT_SETTINGS.supportPhone),
+    supportEmail: optionalEmailSchema.optional().default(DEFAULT_SETTINGS.supportEmail),
+    workingHoursEn: z.string().trim().max(120).optional().default(DEFAULT_SETTINGS.workingHoursEn),
+    workingHoursAr: z.string().trim().max(120).optional().default(DEFAULT_SETTINGS.workingHoursAr),
+    socialHandle: z.string().trim().max(60).optional().default(DEFAULT_SETTINGS.socialHandle),
+    instagramUrl: safeExternalUrlSchema,
+    tiktokUrl: safeExternalUrlSchema,
+    facebookUrl: safeExternalUrlSchema.optional().default(DEFAULT_SETTINGS.facebookUrl),
+    footerTaglineEn: z.string().trim().max(200).optional().default(DEFAULT_SETTINGS.footerTaglineEn),
+    footerTaglineAr: z.string().trim().max(200).optional().default(DEFAULT_SETTINGS.footerTaglineAr),
+
+    // Payments & Pricing Rules
+    instapayHandle: z.string().trim().min(2).max(120),
+    instapayAccountName: z.string().trim().min(1).max(120),
+    codEnabled: z.boolean().optional().default(DEFAULT_SETTINGS.codEnabled),
+    instapayEnabled: z.boolean().optional().default(DEFAULT_SETTINGS.instapayEnabled),
+    autoDiscountThreshold: z.number().int().min(0).max(1000000),
+    autoDiscountPercent: z.number().int().min(0).max(90),
+    codDirectMax: z.number().int().min(0).max(1000000),
+    freeShippingThreshold: z
+      .number()
+      .int()
+      .min(0)
+      .max(1000000)
+      .optional()
+      .default(DEFAULT_SETTINGS.freeShippingThreshold),
+    promoCodesEnabled: z.boolean().optional().default(DEFAULT_SETTINGS.promoCodesEnabled),
+    cartUpsellEnabled: z.boolean().optional().default(DEFAULT_SETTINGS.cartUpsellEnabled),
+    lowStockBadgeThreshold: z
+      .number()
+      .int()
+      .min(0)
+      .max(100)
+      .optional()
+      .default(DEFAULT_SETTINGS.lowStockBadgeThreshold),
+    returnWindowDays: z.number().int().min(1).max(90),
+
+    // Gifts
+    freeGameEnabled: z.boolean(),
+    surpriseMeGiftEnabled: z.boolean().optional().default(DEFAULT_SETTINGS.surpriseMeGiftEnabled),
+    trunkOrganizerEnabled: z.boolean(),
+    trunkOrganizerProductId: z
+      .number()
+      .int()
+      .positive()
+      .nullable()
+      .optional()
+      .default(DEFAULT_SETTINGS.trunkOrganizerProductId),
+
+    // Storefront, Season & Hero Customization
+    activeSeason: z.enum(["core", "winter", "summer"]),
+    showAnnouncementBar: z.boolean().optional().default(DEFAULT_SETTINGS.showAnnouncementBar),
+    announcementEn: z.string().trim().max(240),
+    announcementAr: z.string().trim().max(240),
+    announcementLink: safeRelativeOrExternalUrlSchema
+      .optional()
+      .default(DEFAULT_SETTINGS.announcementLink),
+    heroEyebrowEn: z.string().trim().max(120).optional().default(DEFAULT_SETTINGS.heroEyebrowEn),
+    heroEyebrowAr: z.string().trim().max(120).optional().default(DEFAULT_SETTINGS.heroEyebrowAr),
+    heroTitleEn: z.string().trim().max(140).optional().default(DEFAULT_SETTINGS.heroTitleEn),
+    heroTitleAr: z.string().trim().max(140).optional().default(DEFAULT_SETTINGS.heroTitleAr),
+    heroSubtitleEn: z.string().trim().max(400).optional().default(DEFAULT_SETTINGS.heroSubtitleEn),
+    heroSubtitleAr: z.string().trim().max(400).optional().default(DEFAULT_SETTINGS.heroSubtitleAr),
+    heroCtaEn: z.string().trim().max(60).optional().default(DEFAULT_SETTINGS.heroCtaEn),
+    heroCtaAr: z.string().trim().max(60).optional().default(DEFAULT_SETTINGS.heroCtaAr),
+    showMarqueeTicker: z.boolean().optional().default(DEFAULT_SETTINGS.showMarqueeTicker),
+    showHowItWorks: z.boolean().optional().default(DEFAULT_SETTINGS.showHowItWorks),
+    showChairComparison: z.boolean().optional().default(DEFAULT_SETTINGS.showChairComparison),
+    showDiscountBanner: z.boolean().optional().default(DEFAULT_SETTINGS.showDiscountBanner),
+    showTrustStrip: z.boolean().optional().default(DEFAULT_SETTINGS.showTrustStrip),
+    showSocialStrip: z.boolean().optional().default(DEFAULT_SETTINGS.showSocialStrip),
+    storeNoticeEnabled: z.boolean().optional().default(DEFAULT_SETTINGS.storeNoticeEnabled),
+    storeNoticeEn: z.string().trim().max(300).optional().default(DEFAULT_SETTINGS.storeNoticeEn),
+    storeNoticeAr: z.string().trim().max(300).optional().default(DEFAULT_SETTINGS.storeNoticeAr),
+
+    // Appearance & Mobile Scroll UX
+    defaultTheme: z.enum(["dark", "light"]).optional().default(DEFAULT_SETTINGS.defaultTheme),
+    mobileBottomDockEnabled: z
+      .boolean()
+      .optional()
+      .default(DEFAULT_SETTINGS.mobileBottomDockEnabled),
+    scrollProgressBarEnabled: z
+      .boolean()
+      .optional()
+      .default(DEFAULT_SETTINGS.scrollProgressBarEnabled),
+    backToTopEnabled: z.boolean().optional().default(DEFAULT_SETTINGS.backToTopEnabled),
+    whatsappFloatEnabled: z.boolean().optional().default(DEFAULT_SETTINGS.whatsappFloatEnabled),
+    clickSparkEnabled: z.boolean().optional().default(DEFAULT_SETTINGS.clickSparkEnabled),
+    showPlaceholderPhotoNote: z
+      .boolean()
+      .optional()
+      .default(DEFAULT_SETTINGS.showPlaceholderPhotoNote),
+
+    // Checkout Options
+    checkoutRequireEmail: z.boolean().optional().default(DEFAULT_SETTINGS.checkoutRequireEmail),
+    checkoutShowAltPhone: z.boolean().optional().default(DEFAULT_SETTINGS.checkoutShowAltPhone),
+    checkoutShowNotes: z.boolean().optional().default(DEFAULT_SETTINGS.checkoutShowNotes),
+    checkoutBannerEn: z.string().trim().max(300).optional().default(DEFAULT_SETTINGS.checkoutBannerEn),
+    checkoutBannerAr: z.string().trim().max(300).optional().default(DEFAULT_SETTINGS.checkoutBannerAr),
+
+    // WhatsApp Message Templates
+    whatsappAdminOrderAr: whatsappTemplateSchema
+      .optional()
+      .default(DEFAULT_SETTINGS.whatsappAdminOrderAr),
+    whatsappAdminOrderEn: whatsappTemplateSchema
+      .optional()
+      .default(DEFAULT_SETTINGS.whatsappAdminOrderEn),
+    whatsappAdminDepositAr: whatsappTemplateSchema
+      .optional()
+      .default(DEFAULT_SETTINGS.whatsappAdminDepositAr),
+    whatsappAdminDepositEn: whatsappTemplateSchema
+      .optional()
+      .default(DEFAULT_SETTINGS.whatsappAdminDepositEn),
+    whatsappAdminShippedAr: whatsappTemplateSchema
+      .optional()
+      .default(DEFAULT_SETTINGS.whatsappAdminShippedAr),
+    whatsappAdminShippedEn: whatsappTemplateSchema
+      .optional()
+      .default(DEFAULT_SETTINGS.whatsappAdminShippedEn),
+    whatsappCustomerCodConfirmAr: whatsappTemplateSchema
+      .optional()
+      .default(DEFAULT_SETTINGS.whatsappCustomerCodConfirmAr),
+    whatsappCustomerCodConfirmEn: whatsappTemplateSchema
+      .optional()
+      .default(DEFAULT_SETTINGS.whatsappCustomerCodConfirmEn),
+    whatsappCustomerInstapayAr: whatsappTemplateSchema
+      .optional()
+      .default(DEFAULT_SETTINGS.whatsappCustomerInstapayAr),
+    whatsappCustomerInstapayEn: whatsappTemplateSchema
+      .optional()
+      .default(DEFAULT_SETTINGS.whatsappCustomerInstapayEn),
+    whatsappSupportHelloAr: whatsappTemplateSchema
+      .optional()
+      .default(DEFAULT_SETTINGS.whatsappSupportHelloAr),
+    whatsappSupportHelloEn: whatsappTemplateSchema
+      .optional()
+      .default(DEFAULT_SETTINGS.whatsappSupportHelloEn),
+    whatsappReturnAr: whatsappTemplateSchema.optional().default(DEFAULT_SETTINGS.whatsappReturnAr),
+    whatsappReturnEn: whatsappTemplateSchema.optional().default(DEFAULT_SETTINGS.whatsappReturnEn),
+
+    // Analytics & Ad Pixels
+    metaPixelId: pixelIdSchema,
+    tiktokPixelId: pixelIdSchema,
+    gaMeasurementId: pixelIdSchema,
+  })
+  .refine((d) => d.codEnabled || d.instapayEnabled, {
+    message: "At least one payment method (Cash on Delivery or InstaPay) must remain enabled.",
+    path: ["codEnabled"],
+  });

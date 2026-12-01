@@ -12,6 +12,11 @@ import {
   getBundles,
   getStoreSettings,
 } from "@/lib/catalog";
+import {
+  deriveBundleVisualHints,
+  deriveCatalogMeta,
+  summarizeBundleIncludedProducts,
+} from "@/lib/catalog-relations";
 import { formatMoney } from "@/lib/format";
 
 export async function generateMetadata(props: {
@@ -41,14 +46,16 @@ export default async function BundlesPage(props: PageProps<"/[locale]/bundles">)
     getStoreSettings(),
   ]);
 
+  const catalogMeta = deriveCatalogMeta(allProducts, allBundles, settings);
   const arrow = locale === "ar" ? "←" : "→";
   const showGiftCallouts = settings.freeGameEnabled || settings.trunkOrganizerEnabled;
+  const showPlaceholderNote = settings.showPlaceholderPhotoNote !== false;
 
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6 py-8 sm:py-14 space-y-8 sm:space-y-10">
       <div className="space-y-2 max-w-2xl">
         <p className="text-xs font-bold uppercase tracking-[0.18em] text-ochre-dark">
-          {locale === "ar" ? "باكدجات الشلة" : "SQUAD BUNDLES"}
+          {dict.bundles.eyebrow}
         </p>
         <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-ink">
           {dict.bundles.title}
@@ -58,7 +65,7 @@ export default async function BundlesPage(props: PageProps<"/[locale]/bundles">)
         </p>
       </div>
 
-      {/* Free Gift Rules Callout — gated strictly on live toggles */}
+      {/* Free Gift Rules Callout — gated strictly on live toggles & relational names */}
       {showGiftCallouts && (
         <div
           className={`grid gap-4 ${
@@ -86,8 +93,17 @@ export default async function BundlesPage(props: PageProps<"/[locale]/bundles">)
                   {settings.freeGameEnabled ? "2" : "1"}
                 </span>
                 <div className="space-y-1">
-                  <p className="text-sm font-bold text-ochre-dark">{dict.bundles.freeOrganizer}</p>
-                  <p className="text-xs text-ink-muted leading-relaxed">{dict.gifts.organizerLocked}</p>
+                  <p className="text-sm font-bold text-ochre-dark">
+                    {fmt(dict.bundles.freeOrganizer, {
+                      organizer: catalogMeta.organizerProductName,
+                    })}
+                  </p>
+                  <p className="text-xs text-ink-muted leading-relaxed">
+                    {fmt(dict.gifts.organizerLocked, {
+                      bundle: catalogMeta.organizerBundleName,
+                      organizer: catalogMeta.organizerProductName,
+                    })}
+                  </p>
                 </div>
               </div>
             </SpotlightCard>
@@ -102,13 +118,19 @@ export default async function BundlesPage(props: PageProps<"/[locale]/bundles">)
           const savings = Math.max(0, separateTotal - bundle.price);
           const tagline = locale === "ar" ? bundle.taglineAr : bundle.taglineEn;
           const description = locale === "ar" ? bundle.descriptionAr : bundle.descriptionEn;
+          const includes = summarizeBundleIncludedProducts(bundle, allProducts);
+          const visualHints = deriveBundleVisualHints(bundle, allProducts);
           const giftCount =
             (settings.freeGameEnabled ? 1 : 0) +
             (bundle.unlocksTrunkOrganizer && settings.trunkOrganizerEnabled ? 1 : 0);
           const giftBadgeLabel =
             giftCount > 0
               ? locale === "ar"
-                ? `+${giftCount} هدية`
+                ? giftCount === 1
+                  ? "+هدية"
+                  : giftCount === 2
+                    ? "+هديتين"
+                    : `+${giftCount} هدايا`
                 : `+${giftCount} ${giftCount === 1 ? "GIFT" : "GIFTS"}`
               : null;
 
@@ -129,8 +151,11 @@ export default async function BundlesPage(props: PageProps<"/[locale]/bundles">)
                     imageUrl={bundle.imageUrl}
                     isBundle
                     unlocksTrunkOrganizer={bundle.unlocksTrunkOrganizer}
+                    bundleVisualKind={visualHints.visualKind}
+                    bundleIsPro={visualHints.isPro}
+                    bundleGameBoxName={visualHints.gameBoxName}
                     giftBadgeLabel={giftBadgeLabel}
-                    placeholderLabel={dict.common.placeholderNote}
+                    placeholderLabel={showPlaceholderNote ? dict.common.placeholderNote : undefined}
                     className="h-full w-full"
                   />
                   {savings > 0 && (
@@ -164,6 +189,21 @@ export default async function BundlesPage(props: PageProps<"/[locale]/bundles">)
                     <p className="text-xs text-ink-muted/90 leading-relaxed">{description}</p>
                   )}
 
+                  {/* Relational Included Products Pills */}
+                  {includes.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {includes.map((inc) => (
+                        <span
+                          key={inc.productId}
+                          dir="ltr"
+                          className="rounded-full border border-line bg-canvas px-2.5 py-0.5 text-[11px] font-semibold text-ink-muted"
+                        >
+                          {inc.count}× {inc.name}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
                   {(settings.freeGameEnabled ||
                     (bundle.unlocksTrunkOrganizer && settings.trunkOrganizerEnabled)) && (
                     <div className="flex flex-wrap gap-1.5">
@@ -174,7 +214,10 @@ export default async function BundlesPage(props: PageProps<"/[locale]/bundles">)
                       )}
                       {bundle.unlocksTrunkOrganizer && settings.trunkOrganizerEnabled && (
                         <span className="rounded-full border border-ochre/30 bg-ochre/15 px-3 py-1 text-xs font-bold text-ochre-dark">
-                          + {dict.bundles.freeOrganizer}
+                          +{" "}
+                          {fmt(dict.bundles.freeOrganizer, {
+                            organizer: catalogMeta.organizerProductName,
+                          })}
                         </span>
                       )}
                     </div>

@@ -5,6 +5,10 @@ import type { Bundle, StoreSettings } from "@/db/schema";
 import type { Locale } from "@/i18n/config";
 import { fmt, getDictionary } from "@/i18n";
 import { trackAnalyticsEvent } from "@/lib/analytics";
+import {
+  deriveBundleVisualHints,
+  type CatalogMeta,
+} from "@/lib/catalog-relations";
 import { formatMoney } from "@/lib/format";
 import type { ProductWithVariants } from "@/lib/pricing";
 import { MAX_BUNDLE_QTY, useCart } from "./CartProvider";
@@ -21,12 +25,14 @@ export function BundleBuilderClient({
   products,
   locale,
   settings,
+  catalogMeta,
   separateTotal,
 }: {
   bundle: Bundle;
   products: ProductWithVariants[];
   locale: Locale;
   settings: StoreSettings;
+  catalogMeta: CatalogMeta;
   separateTotal: number;
 }) {
   const dict = getDictionary(locale);
@@ -194,9 +200,18 @@ export function BundleBuilderClient({
   const giftBadgeLabel =
     enabledGiftCount > 0
       ? locale === "ar"
-        ? `+${enabledGiftCount} هدية`
+        ? enabledGiftCount === 1
+          ? "+هدية"
+          : enabledGiftCount === 2
+            ? "+هديتين"
+            : `+${enabledGiftCount} هدايا`
         : `+${enabledGiftCount} ${enabledGiftCount === 1 ? "GIFT" : "GIFTS"}`
       : null;
+
+  const bundleVisual = useMemo(
+    () => deriveBundleVisualHints(bundle, products),
+    [bundle, products],
+  );
 
   const handleAdd = () => {
     if (!allSlotsComplete || stockExceeded) return;
@@ -233,9 +248,14 @@ export function BundleBuilderClient({
                 imageUrl={bundle.imageUrl}
                 isBundle
                 unlocksTrunkOrganizer={bundle.unlocksTrunkOrganizer}
+                bundleVisualKind={bundleVisual.visualKind}
+                bundleIsPro={bundleVisual.isPro}
+                bundleGameBoxName={bundleVisual.gameBoxName}
                 giftBadgeLabel={giftBadgeLabel}
                 bundleSlotColors={bundleSlotColors}
-                placeholderLabel={dict.common.placeholderNote}
+                placeholderLabel={
+                  settings.showPlaceholderPhotoNote !== false ? dict.common.placeholderNote : undefined
+                }
                 className="h-full w-full"
               />
             </div>
@@ -249,19 +269,32 @@ export function BundleBuilderClient({
               </p>
               <ul className="space-y-2.5 text-sm">
                 {showFreeGame && (
-                  <li className="flex items-center gap-3 font-bold text-ink">
-                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-pine text-xs text-white shadow-sm">
+                  <li className="flex items-start gap-3 font-bold text-ink">
+                    <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-pine text-xs text-white shadow-sm">
                       ✓
                     </span>
-                    <span>{dict.bundles.freeGame}</span>
+                    <div className="space-y-0.5">
+                      <span>{dict.bundles.freeGame}</span>
+                      {catalogMeta.freeGameNames.length > 0 && (
+                        <p className="text-[11px] font-medium text-ink-muted">
+                          {fmt(dict.bundles.freeGamesPreview, {
+                            games: catalogMeta.freeGameNames.join(" · "),
+                          })}
+                        </p>
+                      )}
+                    </div>
                   </li>
                 )}
                 {showTrunkOrganizer && (
                   <li className="flex items-center gap-3 font-bold text-ink">
-                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-ochre text-xs font-extrabold text-[#0b130f] shadow-sm">
+                    <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ochre text-xs font-extrabold text-[#0b130f] shadow-sm">
                       ✓
                     </span>
-                    <span>{dict.bundles.freeOrganizer}</span>
+                    <span>
+                      {fmt(dict.bundles.freeOrganizer, {
+                        organizer: catalogMeta.organizerProductName,
+                      })}
+                    </span>
                   </li>
                 )}
               </ul>
@@ -304,7 +337,7 @@ export function BundleBuilderClient({
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs font-bold">
                 <span className="text-ink-muted">
-                  {locale === "ar" ? "تجهيز الباندل" : "Bundle progress"}
+                  {dict.bundles.builderProgress}
                 </span>
                 <span className="text-pine-text">
                   {completedCount} / {bundle.slots.length}

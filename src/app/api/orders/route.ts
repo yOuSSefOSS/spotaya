@@ -50,6 +50,8 @@ export async function POST(request: Request) {
         cart_issues: 409,
         stock_conflict: 409,
         idempotency_conflict: 409,
+        payment_method_disabled: 400,
+        email_required: 400,
       } as const;
 
       return NextResponse.json(

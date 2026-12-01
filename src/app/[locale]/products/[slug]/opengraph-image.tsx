@@ -1,5 +1,6 @@
 import { ImageResponse } from "next/og";
-import { getProductBySlug } from "@/lib/catalog";
+import { getProductBySlug, getStoreSettings } from "@/lib/catalog";
+import { deriveShortChairName } from "@/lib/catalog-relations";
 
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
@@ -8,12 +9,23 @@ export default async function ProductOgImage(props: {
   params: Promise<{ locale: string; slug: string }>;
 }) {
   const { slug } = await props.params;
-  const product = await getProductBySlug(slug, { activeOnly: true });
+  const [product, settings] = await Promise.all([
+    getProductBySlug(slug, { activeOnly: true }),
+    getStoreSettings(),
+  ]);
 
-  const title = product?.name ?? "spotaya Gear";
+  const storeName = settings.storeName || "spotaya";
+  const title = product?.name ?? `${storeName} Gear`;
   const priceText = product ? `EGP ${product.price.toLocaleString("en-US")}` : "";
   const tagline = product?.taglineEn ?? "Park, pop the trunk, unfold, hang out.";
-  const badge = product?.tier ? `${product.tier.toUpperCase()} TIER` : (product?.category?.toUpperCase() ?? "SPOTAYA");
+  const badge = product?.tier
+    ? deriveShortChairName(product.name, product.tier).toUpperCase()
+    : (product?.category?.toUpperCase() ?? storeName.toUpperCase());
+  const paymentFooter = [
+    ...(settings.codEnabled !== false ? ["Cash on Delivery"] : []),
+    ...(settings.instapayEnabled !== false ? ["InstaPay"] : []),
+    "Egypt",
+  ].join(" · ");
 
   return new ImageResponse(
     (
@@ -33,7 +45,7 @@ export default async function ProductOgImage(props: {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
             <div style={{ width: "16px", height: "16px", borderRadius: "999px", background: "#fcac09" }} />
-            <span style={{ fontSize: "30px", fontWeight: 800 }}>spotaya</span>
+            <span style={{ fontSize: "30px", fontWeight: 800 }}>{storeName}</span>
           </div>
           <div
             style={{
@@ -62,7 +74,7 @@ export default async function ProductOgImage(props: {
             <span style={{ fontSize: "48px", fontWeight: 800, color: "#fcac09" }}>{priceText}</span>
           )}
           <span style={{ fontSize: "22px", color: "#34d399", fontWeight: 700 }}>
-            Cash on Delivery · InstaPay · Egypt
+            {paymentFooter}
           </span>
         </div>
       </div>

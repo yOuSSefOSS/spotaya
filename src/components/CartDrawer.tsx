@@ -6,6 +6,7 @@ import type { Category, ChairTier, GameType, Pattern, StoreSettings } from "@/db
 import type { Locale } from "@/i18n/config";
 import { fmt, getDictionary } from "@/i18n";
 import { trackAnalyticsEvent } from "@/lib/analytics";
+import type { CatalogMeta } from "@/lib/catalog-relations";
 import { formatMoney } from "@/lib/format";
 import { MAX_BUNDLE_QTY, MAX_PRODUCT_QTY, useCart } from "./CartProvider";
 import { ProductVisual } from "./ProductVisual";
@@ -32,10 +33,12 @@ const FOCUSABLE_SELECTOR =
 export function CartDrawer({
   locale,
   settings,
+  catalogMeta,
   upsellProducts = [],
 }: {
   locale: Locale;
   settings: StoreSettings;
+  catalogMeta: CatalogMeta;
   upsellProducts?: CartUpsellProduct[];
 }) {
   const dict = getDictionary(locale);
@@ -165,7 +168,20 @@ export function CartDrawer({
 
   const checkoutDisabled = !priced || loading || priced.hasIssues;
   const showGiftSection = settings.freeGameEnabled || settings.trunkOrganizerEnabled;
-  const showProgressCard = percent > 0 || showGiftSection;
+  const freeShippingThreshold = Math.max(0, settings.freeShippingThreshold ?? 0);
+  const freeShippingUnlocked =
+    freeShippingThreshold > 0 && subtotal > 0 && subtotal >= freeShippingThreshold;
+  const amountToFreeShipping =
+    freeShippingThreshold > 0 ? Math.max(0, freeShippingThreshold - subtotal) : 0;
+  const showProgressCard = percent > 0 || freeShippingThreshold > 0 || showGiftSection;
+  const surpriseEnabled = settings.surpriseMeGiftEnabled !== false;
+  const chosenExplicitGame =
+    freeGameProductId !== null
+      ? priced?.availableFreeGames.find((g) => g.productId === freeGameProductId) ?? null
+      : null;
+  const selectGameValue =
+    chosenExplicitGame?.productId ??
+    (surpriseEnabled ? "" : (priced?.selectedFreeGameId ?? priced?.availableFreeGames[0]?.productId ?? ""));
 
   return (
     <div
@@ -269,8 +285,33 @@ export function CartDrawer({
                     </div>
                   )}
 
+                  {freeShippingThreshold > 0 && (
+                    <div
+                      className={`flex items-center justify-between gap-2 text-xs font-bold ${
+                        percent > 0 ? "pt-2.5 border-t border-line" : ""
+                      }`}
+                    >
+                      <span className={freeShippingUnlocked ? "text-pine-text" : "text-ink-muted"}>
+                        {freeShippingUnlocked
+                          ? dict.gifts.freeShippingUnlocked
+                          : fmt(dict.gifts.freeShippingProgress, {
+                              amount: formatMoney(amountToFreeShipping, locale),
+                            })}
+                      </span>
+                      {freeShippingUnlocked && (
+                        <span className="rounded-full bg-pine/15 px-2 py-0.5 text-[10px] font-extrabold text-pine-text shrink-0">
+                          {dict.common.free}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   {showGiftSection && (
-                    <div className={`space-y-2.5 ${percent > 0 ? "pt-2.5 border-t border-line" : ""}`}>
+                    <div
+                      className={`space-y-2.5 ${
+                        percent > 0 || freeShippingThreshold > 0 ? "pt-2.5 border-t border-line" : ""
+                      }`}
+                    >
                       {settings.freeGameEnabled && (
                         <div className="flex items-start gap-2.5 text-xs">
                           <span
@@ -319,9 +360,16 @@ export function CartDrawer({
                             >
                               {priced?.trunkOrganizerUnlocked
                                 ? priced.trunkOrganizerOutOfStock
-                                  ? dict.gifts.organizerUnavailable
-                                  : dict.gifts.organizerUnlocked
-                                : dict.gifts.organizerLocked}
+                                  ? fmt(dict.gifts.organizerUnavailable, {
+                                      organizer: catalogMeta.organizerProductName,
+                                    })
+                                  : fmt(dict.gifts.organizerUnlocked, {
+                                      organizer: catalogMeta.organizerProductName,
+                                    })
+                                : fmt(dict.gifts.organizerLocked, {
+                                    bundle: catalogMeta.organizerBundleName,
+                                    organizer: catalogMeta.organizerProductName,
+                                  })}
                             </p>
                           </div>
                         </div>
@@ -332,7 +380,7 @@ export function CartDrawer({
               )}
 
               {/* 1-Tap In-Cart Upsell Strip */}
-              {visibleUpsells.length > 0 && (
+              {settings.cartUpsellEnabled !== false && visibleUpsells.length > 0 && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-[11px] font-extrabold uppercase tracking-wider text-ink-muted">
@@ -399,13 +447,13 @@ export function CartDrawer({
               {pricingError && (
                 <div className="rounded-2xl border border-red-500/35 bg-red-500/10 px-4 py-3 flex items-center justify-between gap-3 text-xs text-red-600 dark:text-red-300">
                   <span className="font-semibold">{dict.checkout.errors.generic}</span>
-                  <button
-                    type="button"
-                    onClick={() => void refreshPrice()}
-                    className="rounded-full bg-red-600 px-3 py-1.5 text-[11px] font-bold text-white shrink-0 hover:bg-red-700"
-                  >
-                    {locale === "ar" ? "جرّب تاني" : "Retry"}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => void refreshPrice()}
+                      className="rounded-full bg-red-600 px-3 py-1.5 text-[11px] font-bold text-white shrink-0 hover:bg-red-700"
+                    >
+                      {dict.common.retry}
+                    </button>
                 </div>
               )}
 
@@ -437,6 +485,9 @@ export function CartDrawer({
                             imageUrl={line.imageUrl}
                             isBundle={line.kind === "bundle"}
                             unlocksTrunkOrganizer={line.unlocksTrunkOrganizer}
+                            bundleVisualKind={line.bundleVisualKind}
+                            bundleIsPro={line.bundleIsPro}
+                            bundleGameBoxName={line.bundleGameBoxName}
                             giftBadgeLabel={null}
                             compact
                             className="h-full w-full"
@@ -469,7 +520,9 @@ export function CartDrawer({
                                   <span className="font-semibold text-ink/80">
                                     {locale === "ar" && c.slotLabelAr ? c.slotLabelAr : c.slotLabel}:
                                   </span>{" "}
-                                  <span dir="ltr">{c.variantName}</span>
+                                  <span dir="ltr">
+                                    {c.productName} · {c.variantName}
+                                  </span>
                                 </li>
                               ))}
                             </ul>
@@ -535,13 +588,13 @@ export function CartDrawer({
                         {dict.gifts.chooseGame}
                       </label>
                       <select
-                        value={freeGameProductId ?? ""}
+                        value={selectGameValue}
                         onChange={(e) =>
                           selectFreeGame(e.target.value ? Number(e.target.value) : null)
                         }
                         className="w-full min-h-[42px] rounded-xl border border-line bg-surface px-3 py-2 text-base sm:text-xs font-semibold text-ink focus:border-pine focus:outline-none"
                       >
-                        <option value="">{dict.gifts.teamPick}</option>
+                        {surpriseEnabled && <option value="">{dict.gifts.teamPick}</option>}
                         {priced.availableFreeGames.map((g) => (
                           <option key={g.productId} value={g.productId}>
                             {g.name}
@@ -552,64 +605,85 @@ export function CartDrawer({
                   )}
 
                   <ul className="space-y-2">
-                    {priced.gifts.map((gift) => (
-                      <li key={gift.giftKind} className="flex items-center justify-between gap-3 text-xs">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="rounded-full bg-ochre/20 px-2 py-0.5 text-[10px] font-extrabold text-ochre-dark shrink-0">
-                            {dict.common.free}
+                    {priced.gifts.map((gift) => {
+                      const isSurpriseGame =
+                        gift.giftKind === "free_game" &&
+                        surpriseEnabled &&
+                        !chosenExplicitGame;
+                      const label = isSurpriseGame
+                        ? dict.gifts.surpriseGiftLabel
+                        : gift.giftKind === "free_game" && chosenExplicitGame
+                          ? chosenExplicitGame.name
+                          : gift.name;
+                      return (
+                        <li key={gift.giftKind} className="flex items-center justify-between gap-3 text-xs">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="rounded-full bg-ochre/20 px-2 py-0.5 text-[10px] font-extrabold text-ochre-dark shrink-0">
+                              {dict.gifts.freeBadge}
+                            </span>
+                            <span
+                              className="font-bold text-ink truncate"
+                              dir={isSurpriseGame ? undefined : "ltr"}
+                            >
+                              {label}
+                            </span>
+                          </div>
+                          <span className="text-ink-muted line-through shrink-0">
+                            {formatMoney(
+                              gift.giftKind === "free_game" && chosenExplicitGame
+                                ? chosenExplicitGame.price
+                                : gift.worth,
+                              locale,
+                            )}
                           </span>
-                          <span className="font-bold text-ink truncate" dir="ltr">
-                            {gift.name}
-                          </span>
-                        </div>
-                        <span className="text-ink-muted line-through shrink-0">
-                          {formatMoney(gift.worth, locale)}
-                        </span>
-                      </li>
-                    ))}
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               )}
 
               {/* Promo Code Form */}
-              <form onSubmit={handlePromoSubmit} className="space-y-1.5">
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={displayedPromo}
-                    onChange={(e) => {
-                      if (promoCode) removePromo();
-                      setPromoInput(e.target.value.toUpperCase());
-                    }}
-                    placeholder={dict.cart.promoPlaceholder}
-                    className="flex-1 min-h-[44px] rounded-xl border border-line bg-canvas px-3.5 py-2 text-base sm:text-xs font-bold uppercase tracking-wider text-ink placeholder:normal-case placeholder:tracking-normal placeholder:text-ink-muted focus:border-pine focus:bg-surface focus:outline-none transition-colors"
-                  />
-                  {promoCode ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPromoInput("");
-                        removePromo();
+              {settings.promoCodesEnabled !== false && (
+                <form onSubmit={handlePromoSubmit} className="space-y-1.5">
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={displayedPromo}
+                      onChange={(e) => {
+                        if (promoCode) removePromo();
+                        setPromoInput(e.target.value.toUpperCase());
                       }}
-                      className="min-h-[44px] rounded-xl border border-line bg-canvas px-3.5 py-2 text-xs font-bold text-ink-muted hover:text-ink transition-colors"
-                    >
-                      {dict.cart.removePromo}
-                    </button>
-                  ) : (
-                    <button
-                      type="submit"
-                      className="min-h-[44px] rounded-xl bg-ink px-4 py-2 text-xs font-bold text-ink-inv hover:bg-pine hover:text-white transition-colors"
-                    >
-                      {dict.cart.apply}
-                    </button>
+                      placeholder={dict.cart.promoPlaceholder}
+                      className="flex-1 min-h-[44px] rounded-xl border border-line bg-canvas px-3.5 py-2 text-base sm:text-xs font-bold uppercase tracking-wider text-ink placeholder:normal-case placeholder:tracking-normal placeholder:text-ink-muted focus:border-pine focus:bg-surface focus:outline-none transition-colors"
+                    />
+                    {promoCode ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPromoInput("");
+                          removePromo();
+                        }}
+                        className="min-h-[44px] rounded-xl border border-line bg-canvas px-3.5 py-2 text-xs font-bold text-ink-muted hover:text-ink transition-colors"
+                      >
+                        {dict.cart.removePromo}
+                      </button>
+                    ) : (
+                      <button
+                        type="submit"
+                        className="min-h-[44px] rounded-xl bg-ink px-4 py-2 text-xs font-bold text-ink-inv hover:bg-pine hover:text-white transition-colors"
+                      >
+                        {dict.cart.apply}
+                      </button>
+                    )}
+                  </div>
+                  {promoMessage && (
+                    <p className={`text-xs font-semibold ${promoMessage.ok ? "text-pine-text" : "text-ochre-dark"}`}>
+                      {promoMessage.text}
+                    </p>
                   )}
-                </div>
-                {promoMessage && (
-                  <p className={`text-xs font-semibold ${promoMessage.ok ? "text-pine-text" : "text-ochre-dark"}`}>
-                    {promoMessage.text}
-                  </p>
-                )}
-              </form>
+                </form>
+              )}
             </div>
 
             {/* Footer Totals & Checkout CTA */}
@@ -641,7 +715,9 @@ export function CartDrawer({
 
                 <div className="flex justify-between text-xs text-ink-muted">
                   <span>{dict.cart.shipping}</span>
-                  <span>{dict.cart.shippingAtCheckout}</span>
+                  <span className={freeShippingUnlocked ? "font-bold text-pine-text" : ""}>
+                    {freeShippingUnlocked ? dict.cart.freeShipping : dict.cart.shippingAtCheckout}
+                  </span>
                 </div>
 
                 <div className="flex justify-between border-t border-line pt-2.5 text-base font-extrabold text-ink">

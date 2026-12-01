@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { AnalyticsPixels } from "@/components/AnalyticsPixels";
 import { CartDrawer, type CartUpsellProduct } from "@/components/CartDrawer";
 import { CartProvider } from "@/components/CartProvider";
+import { MobileScrollExperience } from "@/components/MobileScrollExperience";
 import { ClickSparkProvider } from "@/components/motion/ClickSparkProvider";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
@@ -13,7 +14,8 @@ import { ThemeInitScript, ThemeProvider } from "@/components/ThemeProvider";
 import { WhatsAppFloat } from "@/components/WhatsAppFloat";
 import { dirFor, isLocale, type Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n";
-import { getAllProductsWithVariants, getStoreSettings } from "@/lib/catalog";
+import { getAllProductsWithVariants, getBundles, getStoreSettings } from "@/lib/catalog";
+import { deriveCatalogMeta } from "@/lib/catalog-relations";
 import { getSiteUrl } from "@/lib/site";
 import "../globals.css";
 
@@ -35,13 +37,15 @@ export async function generateMetadata(props: {
   const { locale } = await props.params;
   const resolved: Locale = isLocale(locale) ? locale : "en";
   const dict = getDictionary(resolved);
+  const settings = await getStoreSettings();
+  const storeName = settings.storeName || "spotaya";
   const siteUrl = getSiteUrl();
 
   return {
     metadataBase: new URL(siteUrl),
     title: {
       default: dict.meta.title,
-      template: "%s | spotaya",
+      template: `%s | ${storeName}`,
     },
     description: dict.meta.description,
     alternates: {
@@ -54,7 +58,7 @@ export async function generateMetadata(props: {
     },
     openGraph: {
       type: "website",
-      siteName: "spotaya",
+      siteName: storeName,
       title: dict.meta.title,
       description: dict.meta.description,
       locale: resolved === "ar" ? "ar_EG" : "en_US",
@@ -74,17 +78,20 @@ export default async function LocaleLayout(props: LayoutProps<"/[locale]">) {
     notFound();
   }
 
-  const [settings, activeProducts, reqHeaders] = await Promise.all([
+  const [settings, allActiveProducts, activeBundles, reqHeaders] = await Promise.all([
     getStoreSettings(),
-    getAllProductsWithVariants({ activeOnly: true, includeGiftOnly: false }),
+    getAllProductsWithVariants({ activeOnly: true, includeGiftOnly: true }),
+    getBundles({ activeOnly: true }),
     headers(),
   ]);
 
   const nonce = reqHeaders.get("x-nonce") ?? undefined;
   const dir = dirFor(locale);
+  const catalogMeta = deriveCatalogMeta(allActiveProducts, activeBundles, settings);
 
-  // Lightweight in-stock add-on catalog for 1-tap CartDrawer upsells
-  const upsellProducts: CartUpsellProduct[] = activeProducts
+  // Lightweight in-stock add-on catalog for 1-tap CartDrawer upsells (never includes gift-only items)
+  const upsellProducts: CartUpsellProduct[] = allActiveProducts
+    .filter((p) => !p.giftOnly)
     .map((p) => {
       const v = p.variants.find((x) => x.active && x.stock > 0);
       if (!v) return null;
@@ -107,20 +114,44 @@ export default async function LocaleLayout(props: LayoutProps<"/[locale]">) {
     .filter((x): x is CartUpsellProduct => x !== null)
     .sort((a, b) => a.price - b.price);
 
+  const defaultTheme = settings.defaultTheme === "light" ? "light" : "dark";
+
   return (
-    <html lang={locale} dir={dir} suppressHydrationWarning>
+    <html lang={locale} dir={dir} data-default-theme={defaultTheme} suppressHydrationWarning>
       <head>
         <ThemeInitScript nonce={nonce} />
       </head>
       <body className="min-h-screen flex flex-col bg-canvas text-ink selection:bg-ochre/30 selection:text-ink">
-        <ThemeProvider>
-          <ClickSparkProvider>
+        <ThemeProvider defaultTheme={defaultTheme}>
+          <ClickSparkProvider enabled={settings.clickSparkEnabled !== false}>
             <CartProvider>
-              <SiteHeader locale={locale} settings={settings} />
+              <SiteHeader locale={locale} settings={settings} catalogMeta={catalogMeta} />
               <main className="flex-1">{props.children}</main>
-              <SiteFooter locale={locale} settings={settings} />
-              <CartDrawer locale={locale} settings={settings} upsellProducts={upsellProducts} />
-              <WhatsAppFloat locale={locale} whatsappNumber={settings.whatsappNumber} />
+              <SiteFooter locale={locale} settings={settings} catalogMeta={catalogMeta} />
+              <CartDrawer
+                locale={locale}
+                settings={settings}
+                catalogMeta={catalogMeta}
+                upsellProducts={upsellProducts}
+              />
+              <MobileScrollExperience
+                locale={locale}
+                mobileBottomDockEnabled={settings.mobileBottomDockEnabled !== false}
+                scrollProgressBarEnabled={settings.scrollProgressBarEnabled !== false}
+                backToTopEnabled={settings.backToTopEnabled !== false}
+              />
+              {settings.whatsappFloatEnabled !== false && (
+                <WhatsAppFloat
+                  locale={locale}
+                  whatsappNumber={settings.whatsappNumber}
+                  storeName={settings.storeName}
+                  customMessage={
+                    locale === "ar"
+                      ? settings.whatsappSupportHelloAr
+                      : settings.whatsappSupportHelloEn
+                  }
+                />
+              )}
               <AnalyticsPixels
                 metaPixelId={settings.metaPixelId}
                 tiktokPixelId={settings.tiktokPixelId}

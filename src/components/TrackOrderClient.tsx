@@ -5,6 +5,11 @@ import type { OrderItem, OrderStatus, PaymentMethod, PaymentStatus } from "@/db/
 import type { Locale } from "@/i18n/config";
 import { fmt, getDictionary } from "@/i18n";
 import { formatDate, formatMoney, whatsappLink } from "@/lib/format";
+import {
+  buildOrderTemplateVars,
+  isSurpriseGiftOrderItem,
+  renderWhatsAppTemplate,
+} from "@/lib/whatsapp-templates";
 import { CopyButton } from "./CopyButton";
 import { OrderStatusStepper } from "./OrderStatusStepper";
 
@@ -16,9 +21,11 @@ type TrackResponse = {
     paymentStatus: PaymentStatus;
     requiresWhatsappConfirmation: boolean;
     customerName: string;
+    phone?: string;
     governorateName: string;
     city: string;
     address: string;
+    notes?: string | null;
     subtotal: number;
     autoDiscount: number;
     autoDiscountPercentSnapshot: number;
@@ -35,10 +42,15 @@ type TrackResponse = {
     items: OrderItem[];
   };
   settings: {
+    storeName?: string;
     whatsappNumber: string;
     instapayHandle: string;
     instapayAccountName: string;
     codDirectMax: number;
+    whatsappCustomerCodConfirmAr?: string;
+    whatsappCustomerCodConfirmEn?: string;
+    whatsappCustomerInstapayAr?: string;
+    whatsappCustomerInstapayEn?: string;
   };
 };
 
@@ -209,92 +221,130 @@ export function TrackOrderClient({ locale }: { locale: Locale }) {
           )}
 
           {/* Actionable WhatsApp / InstaPay Cards */}
-          {order.status === "pending_whatsapp" && (
-            <div className="rounded-2xl border border-ochre/45 bg-ochre/12 p-4 space-y-3">
-              <p className="text-sm font-extrabold text-ink">{dict.order.whatsappStepTitle}</p>
-              <a
-                href={whatsappLink(
-                  result.settings.whatsappNumber,
-                  fmt(dict.order.whatsappMessageConfirm, {
-                    number: order.number,
-                    amount: formatMoney(order.total, locale),
-                  }),
-                )}
-                target="_blank"
-                rel="noreferrer"
-                className="glare-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-[#167D42] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#126635]"
-              >
-                <span>{dict.order.whatsappCta}</span>
-                <span aria-hidden="true">{locale === "ar" ? "←" : "→"}</span>
-              </a>
-            </div>
-          )}
-
-          {order.status === "awaiting_payment" && (
-            <div className="rounded-2xl border border-pine/30 bg-pine/10 p-4 space-y-2.5 text-sm">
-              <p className="font-extrabold text-ink">{dict.order.instapayTitle}</p>
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs text-ink-muted font-medium">
-                  <span dir="ltr">
-                    {result.settings.instapayHandle} ({result.settings.instapayAccountName})
-                  </span>
-                </p>
-                <CopyButton
-                  text={result.settings.instapayHandle}
-                  label={dict.common.copy}
-                  copiedLabel={dict.common.copied}
-                />
+          {order.status === "pending_whatsapp" && (() => {
+            const template =
+              (locale === "ar"
+                ? result.settings.whatsappCustomerCodConfirmAr
+                : result.settings.whatsappCustomerCodConfirmEn)?.trim() ||
+              fmt(dict.order.whatsappMessageConfirm, {
+                number: order.number,
+                amount: formatMoney(order.total, locale),
+              });
+            const msg = renderWhatsAppTemplate(
+              template,
+              buildOrderTemplateVars(
+                order,
+                {
+                  storeName: result.settings.storeName || "spotaya",
+                  instapayHandle: result.settings.instapayHandle,
+                  instapayAccountName: result.settings.instapayAccountName,
+                },
+                locale,
+                { hideSurpriseGameName: true },
+              ),
+            );
+            return (
+              <div className="rounded-2xl border border-ochre/45 bg-ochre/12 p-4 space-y-3">
+                <p className="text-sm font-extrabold text-ink">{dict.order.whatsappStepTitle}</p>
+                <a
+                  href={whatsappLink(result.settings.whatsappNumber, msg)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="glare-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-[#167D42] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#126635]"
+                >
+                  <span>{dict.order.whatsappCta}</span>
+                  <span aria-hidden="true">{locale === "ar" ? "←" : "→"}</span>
+                </a>
               </div>
-              <a
-                href={whatsappLink(
-                  result.settings.whatsappNumber,
-                  fmt(dict.order.whatsappMessageInstapay, {
-                    number: order.number,
-                    amount: formatMoney(order.total, locale),
-                  }),
-                )}
-                target="_blank"
-                rel="noreferrer"
-                className="glare-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-[#167D42] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#126635]"
-              >
-                <span>{dict.order.instapayCta}</span>
-                <span aria-hidden="true">{locale === "ar" ? "←" : "→"}</span>
-              </a>
-            </div>
-          )}
+            );
+          })()}
+
+          {order.status === "awaiting_payment" && (() => {
+            const template =
+              (locale === "ar"
+                ? result.settings.whatsappCustomerInstapayAr
+                : result.settings.whatsappCustomerInstapayEn)?.trim() ||
+              fmt(dict.order.whatsappMessageInstapay, {
+                number: order.number,
+                amount: formatMoney(order.total, locale),
+              });
+            const msg = renderWhatsAppTemplate(
+              template,
+              buildOrderTemplateVars(
+                order,
+                {
+                  storeName: result.settings.storeName || "spotaya",
+                  instapayHandle: result.settings.instapayHandle,
+                  instapayAccountName: result.settings.instapayAccountName,
+                },
+                locale,
+                { hideSurpriseGameName: true },
+              ),
+            );
+            return (
+              <div className="rounded-2xl border border-pine/30 bg-pine/10 p-4 space-y-2.5 text-sm">
+                <p className="font-extrabold text-ink">{dict.order.instapayTitle}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs text-ink-muted font-medium">
+                    <span dir="ltr">
+                      {result.settings.instapayHandle} ({result.settings.instapayAccountName})
+                    </span>
+                  </p>
+                  <CopyButton
+                    text={result.settings.instapayHandle}
+                    label={dict.common.copy}
+                    copiedLabel={dict.common.copied}
+                  />
+                </div>
+                <a
+                  href={whatsappLink(result.settings.whatsappNumber, msg)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="glare-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-[#167D42] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#126635]"
+                >
+                  <span>{dict.order.instapayCta}</span>
+                  <span aria-hidden="true">{locale === "ar" ? "←" : "→"}</span>
+                </a>
+              </div>
+            );
+          })()}
 
           {/* Items */}
           <ul className="divide-y divide-line text-sm border-t border-line pt-4">
-            {order.items.map((item) => (
-              <li key={item.id} className="py-3 flex items-start justify-between gap-3">
-                <div className="space-y-0.5 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {item.kind === "gift" && (
-                      <span className="rounded-full bg-ochre/20 px-2 py-0.5 text-[10px] font-extrabold text-ochre-dark">
-                        {dict.order.gift}
+            {order.items.map((item) => {
+              const isSurprise = isSurpriseGiftOrderItem(item);
+              const displayName = isSurprise ? dict.gifts.surpriseGiftLabel : item.name;
+              return (
+                <li key={item.id} className="py-3 flex items-start justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {item.kind === "gift" && (
+                        <span className="rounded-full bg-ochre/20 px-2 py-0.5 text-[10px] font-extrabold text-ochre-dark">
+                          {dict.order.gift}
+                        </span>
+                      )}
+                      <span className="font-bold text-ink" dir={isSurprise ? undefined : "ltr"}>
+                        {item.kind === "gift" ? displayName : `${item.quantity}× ${displayName}`}
+                        {item.variantName && item.kind !== "gift" ? ` — ${item.variantName}` : ""}
                       </span>
+                    </div>
+                    {item.components && item.components.length > 0 && (
+                      <p className="text-xs text-ink-muted">
+                        {item.components
+                          .map(
+                            (c) =>
+                              `${locale === "ar" && c.slotLabelAr ? c.slotLabelAr : c.slotLabel}: ${c.productName} (${c.variantName})`,
+                          )
+                          .join(" · ")}
+                      </p>
                     )}
-                    <span className="font-bold text-ink" dir="ltr">
-                      {item.quantity}× {item.name}
-                      {item.variantName && item.kind !== "gift" ? ` — ${item.variantName}` : ""}
-                    </span>
                   </div>
-                  {item.components && item.components.length > 0 && (
-                    <p className="text-xs text-ink-muted">
-                      {item.components
-                        .map(
-                          (c) =>
-                            `${locale === "ar" && c.slotLabelAr ? c.slotLabelAr : c.slotLabel}: ${c.variantName}`,
-                        )
-                        .join(" · ")}
-                    </p>
-                  )}
-                </div>
-                <span className="font-bold text-ink shrink-0">
-                  {item.kind === "gift" ? dict.common.free : formatMoney(item.lineTotal, locale)}
-                </span>
-              </li>
-            ))}
+                  <span className="font-bold text-ink shrink-0">
+                    {item.kind === "gift" ? dict.common.free : formatMoney(item.lineTotal, locale)}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
 
           {/* Full Breakdown */}
@@ -322,7 +372,9 @@ export function TrackOrderClient({ locale }: { locale: Locale }) {
             )}
             <div className="flex justify-between text-ink-muted">
               <span>{dict.cart.shipping}</span>
-              <span className="font-bold text-ink">{formatMoney(order.shippingFee, locale)}</span>
+              <span className={`font-bold ${order.shippingFee === 0 ? "text-pine-text" : "text-ink"}`}>
+                {order.shippingFee === 0 ? dict.common.free : formatMoney(order.shippingFee, locale)}
+              </span>
             </div>
             <div className="flex justify-between border-t border-line pt-3 text-base font-extrabold text-ink">
               <span>{dict.cart.total}</span>

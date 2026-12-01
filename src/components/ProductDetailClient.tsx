@@ -6,6 +6,7 @@ import type { StoreSettings } from "@/db/schema";
 import type { Locale } from "@/i18n/config";
 import { fmt, getDictionary } from "@/i18n";
 import { trackAnalyticsEvent } from "@/lib/analytics";
+import { deriveShortChairName, type CatalogMeta } from "@/lib/catalog-relations";
 import { formatMoney, getUploadThumbUrl } from "@/lib/format";
 import type { ProductWithVariants } from "@/lib/pricing";
 import { useCart } from "./CartProvider";
@@ -17,18 +18,21 @@ export type UpsellBundleSummary = {
   name: string;
   price: number;
   unlocksTrunkOrganizer: boolean;
+  contentsSummary: string;
 };
 
 export function ProductDetailClient({
   product,
   locale,
   settings,
+  catalogMeta,
   upsellBundle,
   organizerBundle,
 }: {
   product: ProductWithVariants;
   locale: Locale;
   settings: StoreSettings;
+  catalogMeta: CatalogMeta;
   upsellBundle?: UpsellBundleSummary | null;
   organizerBundle?: UpsellBundleSummary | null;
 }) {
@@ -158,7 +162,9 @@ export function ProductDetailClient({
                 accentHex={selected?.accentHex}
                 pattern={selected?.pattern}
                 imageUrl={currentPhotoUrl}
-                placeholderLabel={dict.common.placeholderNote}
+                placeholderLabel={
+                  settings.showPlaceholderPhotoNote !== false ? dict.common.placeholderNote : undefined
+                }
                 className="h-full w-full"
               />
 
@@ -304,11 +310,12 @@ export function ProductDetailClient({
               </span>
               {product.tier && (
                 <span
+                  dir="ltr"
                   className={`rounded-full px-3 py-1 text-xs font-extrabold ${
                     product.tier === "pro" ? "bg-ochre text-[#0b130f]" : "bg-pine text-white"
                   }`}
                 >
-                  {dict.product.tiers[product.tier]}
+                  {deriveShortChairName(product.name, dict.product.tiers[product.tier])}
                 </span>
               )}
               {product.gameType && (
@@ -341,12 +348,16 @@ export function ProductDetailClient({
           {/* Gift-only notice */}
           {product.giftOnly ? (
             <div className="rounded-3xl border border-ochre/40 bg-ochre/10 p-5 text-sm font-semibold text-ink space-y-3">
-              <p>{dict.product.giftOnly}</p>
+              <p>
+                {fmt(dict.product.giftOnly, {
+                  bundle: organizerBundle?.name ?? catalogMeta.organizerBundleName,
+                })}
+              </p>
               <Link
                 href={organizerBundle ? `/${locale}/bundles/${organizerBundle.slug}` : `/${locale}/bundles`}
                 className="glare-btn inline-flex min-h-[44px] items-center gap-2 rounded-full bg-pine px-5 py-2.5 text-xs font-bold text-white hover:bg-pine-dark"
               >
-                <span>{organizerBundle ? organizerBundle.name : dict.home.bundlesCta}</span>
+                <span dir="ltr">{organizerBundle ? organizerBundle.name : dict.home.bundlesCta}</span>
                 <span aria-hidden="true">{arrow}</span>
               </Link>
             </div>
@@ -379,7 +390,10 @@ export function ProductDetailClient({
                       />
                     ))}
                   </div>
-                  {selected && selected.stock > 0 && selected.stock <= 5 && (
+                  {selected &&
+                    (settings.lowStockBadgeThreshold ?? 5) > 0 &&
+                    selected.stock > 0 &&
+                    selected.stock <= (settings.lowStockBadgeThreshold ?? 5) && (
                     <p className="inline-flex items-center gap-1.5 text-xs font-bold text-ochre-dark">
                       <span className="h-1.5 w-1.5 rounded-full bg-ochre animate-pulse" />
                       {fmt(dict.common.lowStock, { n: selected.stock })}
@@ -433,7 +447,13 @@ export function ProductDetailClient({
 
               {/* Delivery & Returnability Badges */}
               <div className="space-y-2.5 border-t border-line pt-4 text-xs">
-                <p className="text-ink-muted">{dict.product.deliveryNote}</p>
+                <p className="text-ink-muted">
+                  {settings.codEnabled && settings.instapayEnabled
+                    ? dict.product.deliveryNote
+                    : settings.instapayEnabled
+                      ? dict.product.deliveryNoteInstapayOnly
+                      : dict.product.deliveryNoteCodOnly}
+                </p>
                 <div className="flex flex-wrap items-center gap-2.5">
                   <span
                     className={`inline-flex items-center rounded-full px-3 py-1 font-bold ${
@@ -457,21 +477,46 @@ export function ProductDetailClient({
             </div>
           )}
 
-          {/* Contextual Chair Comparison & Dynamic DB Bundle Upsell */}
-          {product.category === "chairs" && (
-            <div className="flex flex-col gap-3">
+          {/* Single-game free-with-bundle hint */}
+          {product.category === "games" &&
+            product.gameType === "single" &&
+            settings.freeGameEnabled && (
               <Link
-                href={`/${locale}/compare`}
-                className="group surface-card rounded-2xl px-5 py-3.5 text-sm font-bold text-pine-text hover:bg-pine hover:text-white hover:border-pine flex items-center justify-between transition-all"
+                href={`/${locale}/bundles`}
+                className="group rounded-2xl border border-pine/30 bg-pine/10 px-5 py-3.5 text-sm font-bold text-pine-text hover:bg-pine hover:text-white transition-all flex items-center justify-between gap-3"
               >
-                <span>{dict.product.compareLink}</span>
+                <span>{dict.product.freeGameHint}</span>
                 <span
                   aria-hidden="true"
-                  className="transition-transform duration-200 group-hover:translate-x-1 rtl:group-hover:-translate-x-1"
+                  className="shrink-0 transition-transform duration-200 group-hover:translate-x-1 rtl:group-hover:-translate-x-1"
                 >
                   {arrow}
                 </span>
               </Link>
+            )}
+
+          {/* Contextual Chair Comparison & Dynamic Relational Bundle Upsell (for any bundled product!) */}
+          {((product.category === "chairs" && settings.showChairComparison !== false) || upsellBundle) && (
+            <div className="flex flex-col gap-3">
+              {product.category === "chairs" && settings.showChairComparison !== false && (
+                <Link
+                  href={`/${locale}/compare`}
+                  className="group surface-card rounded-2xl px-5 py-3.5 text-sm font-bold text-pine-text hover:bg-pine hover:text-white hover:border-pine flex items-center justify-between transition-all"
+                >
+                  <span>
+                    {fmt(dict.product.compareLink, {
+                      everyday: catalogMeta.everydayChairShortName,
+                      pro: catalogMeta.proChairShortName,
+                    })}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="transition-transform duration-200 group-hover:translate-x-1 rtl:group-hover:-translate-x-1"
+                  >
+                    {arrow}
+                  </span>
+                </Link>
+              )}
               {upsellBundle && (
                 <Link
                   href={`/${locale}/bundles/${upsellBundle.slug}`}
@@ -480,7 +525,10 @@ export function ProductDetailClient({
                   <p className="font-bold leading-snug">
                     {fmt(
                       hasAnyGiftFeature ? dict.product.bundleUpsell : dict.product.bundleUpsellNoGifts,
-                      { name: upsellBundle.name },
+                      {
+                        name: upsellBundle.name,
+                        contents: upsellBundle.contentsSummary,
+                      },
                     )}
                   </p>
                   <span

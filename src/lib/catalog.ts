@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { asc, eq } from "drizzle-orm";
-import { revalidateTag, unstable_cache } from "next/cache";
+import { revalidatePath, revalidateTag, unstable_cache } from "next/cache";
 import { getDb, type DBOrTx } from "@/db";
 import {
   bundles,
@@ -33,17 +33,24 @@ function canUseNextCache(): boolean {
 }
 
 /**
- * Safely invalidates Next.js cache tags using the Next.js 16 `revalidateTag(tag, "max")` signature.
+ * Safely invalidates Next.js cache tags immediately (`{ expire: 0 }`) and purges
+ * the root layout path so Admin mutations (renames, pricing, settings) appear on
+ * the very next request rather than serving stale-while-revalidate content.
  * No-ops gracefully in non-Next runtimes (e.g. Vitest or CLI scripts).
  */
 export function revalidateCatalogTags(...tags: CacheTag[]): void {
   if (!canUseNextCache()) return;
   for (const tag of new Set(tags)) {
     try {
-      revalidateTag(tag, "max");
+      revalidateTag(tag, { expire: 0 });
     } catch {
       // Outside Next.js request context (e.g. standalone script / test)
     }
+  }
+  try {
+    revalidatePath("/", "layout");
+  } catch {
+    // Outside Next.js request context
   }
 }
 

@@ -265,23 +265,104 @@ export const orderItems = pgTable(
   (t) => [index("order_items_order_idx").on(t.orderId)],
 );
 
+export type ThemeMode = "dark" | "light";
+
 export type StoreSettings = {
+  // Brand & Contact
+  storeName: string;
   whatsappNumber: string; // international format without "+", e.g. 201xxxxxxxxx
-  instapayHandle: string; // e.g. spotaya@instapay
-  instapayAccountName: string;
+  supportPhone: string;
+  supportEmail: string;
+  workingHoursEn: string;
+  workingHoursAr: string;
+  socialHandle: string;
   instagramUrl: string;
   tiktokUrl: string;
+  facebookUrl: string;
+  footerTaglineEn: string;
+  footerTaglineAr: string;
+
+  // Payments & Pricing Rules
+  instapayHandle: string; // e.g. spotaya@instapay
+  instapayAccountName: string;
+  codEnabled: boolean;
+  instapayEnabled: boolean;
   /** Cart subtotal strictly above this unlocks the automatic percentage discount. */
   autoDiscountThreshold: number;
   autoDiscountPercent: number;
   /** COD without WhatsApp confirmation is allowed only when subtotal <= this value. */
   codDirectMax: number;
+  /** Subtotal >= this value unlocks free shipping (0 = disabled). */
+  freeShippingThreshold: number;
+  promoCodesEnabled: boolean;
+  cartUpsellEnabled: boolean;
+  lowStockBadgeThreshold: number;
+  returnWindowDays: number;
+
+  // Gifts (relational product link supported)
+  freeGameEnabled: boolean;
+  surpriseMeGiftEnabled: boolean;
+  trunkOrganizerEnabled: boolean;
+  /** Relational product ID for the flagship bundle bonus gift (null = auto-resolve giftOnly product). */
+  trunkOrganizerProductId: number | null;
+
+  // Storefront, Season & Hero Customization
   activeSeason: Season;
+  showAnnouncementBar: boolean;
   announcementEn: string;
   announcementAr: string;
-  returnWindowDays: number;
-  freeGameEnabled: boolean;
-  trunkOrganizerEnabled: boolean;
+  announcementLink: string;
+  heroEyebrowEn: string;
+  heroEyebrowAr: string;
+  heroTitleEn: string;
+  heroTitleAr: string;
+  heroSubtitleEn: string;
+  heroSubtitleAr: string;
+  heroCtaEn: string;
+  heroCtaAr: string;
+  showMarqueeTicker: boolean;
+  showHowItWorks: boolean;
+  showChairComparison: boolean;
+  showDiscountBanner: boolean;
+  showTrustStrip: boolean;
+  showSocialStrip: boolean;
+  storeNoticeEnabled: boolean;
+  storeNoticeEn: string;
+  storeNoticeAr: string;
+
+  // Appearance & Mobile Scroll UX
+  defaultTheme: ThemeMode;
+  mobileBottomDockEnabled: boolean;
+  scrollProgressBarEnabled: boolean;
+  backToTopEnabled: boolean;
+  whatsappFloatEnabled: boolean;
+  clickSparkEnabled: boolean;
+  showPlaceholderPhotoNote: boolean;
+
+  // Checkout Options
+  checkoutRequireEmail: boolean;
+  checkoutShowAltPhone: boolean;
+  checkoutShowNotes: boolean;
+  checkoutBannerEn: string;
+  checkoutBannerAr: string;
+
+  // Customizable WhatsApp Message Templates (support {{order_number}}, {{items}}, {{total}}, etc.)
+  whatsappAdminOrderAr: string;
+  whatsappAdminOrderEn: string;
+  whatsappAdminDepositAr: string;
+  whatsappAdminDepositEn: string;
+  whatsappAdminShippedAr: string;
+  whatsappAdminShippedEn: string;
+  whatsappCustomerCodConfirmAr: string;
+  whatsappCustomerCodConfirmEn: string;
+  whatsappCustomerInstapayAr: string;
+  whatsappCustomerInstapayEn: string;
+  whatsappSupportHelloAr: string;
+  whatsappSupportHelloEn: string;
+  whatsappReturnAr: string;
+  whatsappReturnEn: string;
+
+  // Analytics & Ad Pixels
   metaPixelId?: string;
   tiktokPixelId?: string;
   gaMeasurementId?: string;

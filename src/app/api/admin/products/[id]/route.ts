@@ -63,7 +63,7 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/admin/
       await Promise.allSettled(removed.map((u) => deleteUploadedImage(u)));
     }
 
-    revalidateCatalogTags(CACHE_TAGS.products, CACHE_TAGS.catalog);
+    revalidateCatalogTags(CACHE_TAGS.products, CACHE_TAGS.bundles, CACHE_TAGS.catalog);
     return NextResponse.json({ product: updated });
   } catch (err: unknown) {
     const { status, message } = sanitizeDbError(err, {

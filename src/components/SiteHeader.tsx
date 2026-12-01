@@ -6,7 +6,8 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import type { StoreSettings } from "@/db/schema";
 import { switchLocalePath, type Locale } from "@/i18n/config";
-import { getDictionary } from "@/i18n";
+import { fmt, getDictionary } from "@/i18n";
+import type { CatalogMeta } from "@/lib/catalog-relations";
 import { useCart } from "./CartProvider";
 import { Magnetic } from "./motion/Magnetic";
 import { ThemeToggle } from "./ThemeProvider";
@@ -56,15 +57,18 @@ function LocaleSwitchLink({
 export function SiteHeader({
   locale,
   settings,
+  catalogMeta,
 }: {
   locale: Locale;
   settings: StoreSettings;
+  catalogMeta: CatalogMeta;
 }) {
   const dict = getDictionary(locale);
   const pathname = usePathname() || `/${locale}`;
   const { itemCount, openDrawer } = useCart();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [compactAnnouncement, setCompactAnnouncement] = useState(false);
 
   const headerRef = useRef<HTMLElement | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
@@ -78,11 +82,25 @@ export function SiteHeader({
 
   const otherLocale: Locale = locale === "en" ? "ar" : "en";
   const switchedHref = switchLocalePath(pathname, otherLocale);
-  const announcement = locale === "ar" ? settings.announcementAr : settings.announcementEn;
+  const announcement =
+    settings.showAnnouncementBar !== false
+      ? (locale === "ar" ? settings.announcementAr : settings.announcementEn).trim()
+      : "";
+  const storeNotice = settings.storeNoticeEnabled
+    ? (locale === "ar" ? settings.storeNoticeAr : settings.storeNoticeEn).trim()
+    : "";
+
+  const compareLabelRaw = fmt(dict.nav.compare, {
+    everyday: catalogMeta.everydayChairShortName,
+    pro: catalogMeta.proChairShortName,
+  });
+  const compareLabel = compareLabelRaw.length > 26 ? dict.nav.compareShort : compareLabelRaw;
 
   const navLinks = [
     { href: `/${locale}/shop`, label: dict.nav.shop },
-    { href: `/${locale}/compare`, label: dict.nav.compare },
+    ...(settings.showChairComparison !== false
+      ? [{ href: `/${locale}/compare`, label: compareLabel }]
+      : []),
     { href: `/${locale}/bundles`, label: dict.nav.bundles },
     { href: `/${locale}/track`, label: dict.nav.track },
   ];
@@ -122,10 +140,30 @@ export function SiteHeader({
   }, [mobileOpen]);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 12);
+    const onScroll = () => {
+      const y = window.scrollY;
+      setScrolled(y > 12);
+      setCompactAnnouncement((prev) => (y > 84 ? true : y < 24 ? false : prev));
+    };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // Expose live header height as a CSS custom property so sticky mobile sub-bars never overlap the header
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const syncHeight = () => {
+      document.documentElement.style.setProperty(
+        "--site-header-height",
+        `${Math.round(el.getBoundingClientRect().height)}px`,
+      );
+    };
+    syncHeight();
+    const ro = new ResizeObserver(syncHeight);
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
 
   useEffect(() => {
@@ -165,17 +203,72 @@ export function SiteHeader({
     };
   }, [pillTarget, locale]);
 
+  const resolvedAnnouncementHref = (() => {
+    const raw = settings.announcementLink?.trim();
+    if (!raw) return null;
+    if (raw.startsWith("http://") || raw.startsWith("https://")) return raw;
+    if (raw.startsWith(`/${locale}`)) return raw;
+    return `/${locale}${raw.startsWith("/") ? raw : `/${raw}`}`;
+  })();
+
+  const paymentLabel =
+    settings.codEnabled && settings.instapayEnabled
+      ? dict.footer.payments
+      : settings.instapayEnabled
+        ? dict.checkout.instapay
+        : dict.checkout.cod;
+
   return (
     <header ref={headerRef} className="sticky top-0 z-40">
       {announcement && (
-        <div className="relative overflow-hidden bg-[#062415] dark:bg-[#05140d] border-b border-white/10 text-white px-3 sm:px-4 py-2 text-center text-[11.5px] sm:text-xs font-semibold tracking-wide">
-          <span className="inline-flex items-center justify-center gap-2 max-w-full">
-            <span className="relative flex h-2 w-2 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-ochre-bright opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-ochre-bright" />
+        <div
+          className={`relative overflow-hidden bg-[#062415] dark:bg-[#05140d] border-b border-white/10 text-white text-center text-[11.5px] sm:text-xs font-semibold tracking-wide transition-all duration-300 ${
+            compactAnnouncement
+              ? "max-h-0 py-0 opacity-0 border-b-0 md:max-h-12 md:py-2 md:px-4 md:opacity-100 md:border-b"
+              : "max-h-14 px-3 sm:px-4 py-2 opacity-100"
+          }`}
+        >
+          {resolvedAnnouncementHref ? (
+            resolvedAnnouncementHref.startsWith("http") ? (
+              <a
+                href={resolvedAnnouncementHref}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center justify-center gap-2 max-w-full hover:underline"
+              >
+                <span className="relative flex h-2 w-2 shrink-0">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-ochre-bright opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-ochre-bright" />
+                </span>
+                <span className="text-white/95 truncate">{announcement}</span>
+              </a>
+            ) : (
+              <Link
+                href={resolvedAnnouncementHref}
+                className="inline-flex items-center justify-center gap-2 max-w-full hover:underline"
+              >
+                <span className="relative flex h-2 w-2 shrink-0">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-ochre-bright opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-ochre-bright" />
+                </span>
+                <span className="text-white/95 truncate">{announcement}</span>
+              </Link>
+            )
+          ) : (
+            <span className="inline-flex items-center justify-center gap-2 max-w-full">
+              <span className="relative flex h-2 w-2 shrink-0">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-ochre-bright opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-ochre-bright" />
+              </span>
+              <span className="text-white/95 truncate">{announcement}</span>
             </span>
-            <span className="text-white/95 truncate">{announcement}</span>
-          </span>
+          )}
+        </div>
+      )}
+
+      {storeNotice && (
+        <div className="bg-ochre px-3 py-1.5 text-center text-[11.5px] sm:text-xs font-extrabold text-[#0b130f]">
+          {storeNotice}
         </div>
       )}
 
@@ -338,11 +431,11 @@ export function SiteHeader({
           </div>
         </div>
 
-        {/* Mobile Nav Drawer */}
+        {/* Mobile Nav Drawer — absolutely positioned below bar so opening it never inflates --site-header-height */}
         {mobileOpen && (
           <nav
             aria-label={dict.nav.menu}
-            className="md:hidden border-t border-line bg-surface/98 backdrop-blur-xl px-4 py-4 space-y-2 shadow-2xl"
+            className="md:hidden absolute inset-x-0 top-full z-50 border-t border-b border-line bg-surface/98 backdrop-blur-xl px-4 py-4 space-y-2 shadow-2xl"
           >
             {navLinks.map((link) => {
               const active = isActive(link.href);
@@ -372,7 +465,7 @@ export function SiteHeader({
               >
                 {dict.footer.returns}
               </Link>
-              <span className="font-semibold text-ochre-dark">{dict.footer.payments}</span>
+              <span className="font-semibold text-ochre-dark">{paymentLabel}</span>
             </div>
           </nav>
         )}

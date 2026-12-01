@@ -11,8 +11,8 @@ const DEFAULT_THEME: Theme = "dark";
 const listeners = new Set<() => void>();
 let currentTheme: Theme = DEFAULT_THEME;
 
-function readStoredTheme(): Theme {
-  if (typeof window === "undefined") return DEFAULT_THEME;
+function readStoredTheme(fallback: Theme = DEFAULT_THEME): Theme {
+  if (typeof window === "undefined") return fallback;
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
     if (saved === "light" || saved === "dark") {
@@ -27,7 +27,12 @@ function readStoredTheme(): Theme {
     currentTheme = domTheme;
     return domTheme;
   }
-  return DEFAULT_THEME;
+  const domDefault = document.documentElement.dataset.defaultTheme;
+  if (domDefault === "light" || domDefault === "dark") {
+    currentTheme = domDefault;
+    return domDefault;
+  }
+  return fallback;
 }
 
 function applyThemeToDom(theme: Theme, animate = false) {
@@ -63,14 +68,6 @@ function subscribeTheme(listener: () => void) {
   };
 }
 
-function getClientThemeSnapshot(): Theme {
-  return readStoredTheme();
-}
-
-function getServerThemeSnapshot(): Theme {
-  return DEFAULT_THEME;
-}
-
 const subscribeMounted = () => () => {};
 const getClientMounted = () => true;
 const getServerMounted = () => false;
@@ -84,8 +81,16 @@ type ThemeContextValue = {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-export function ThemeProvider({ children }: { children: ReactNode }) {
-  const theme = useSyncExternalStore(subscribeTheme, getClientThemeSnapshot, getServerThemeSnapshot);
+export function ThemeProvider({
+  children,
+  defaultTheme = DEFAULT_THEME,
+}: {
+  children: ReactNode;
+  defaultTheme?: Theme;
+}) {
+  const getClientSnap = useCallback(() => readStoredTheme(defaultTheme), [defaultTheme]);
+  const getServerSnap = useCallback(() => defaultTheme, [defaultTheme]);
+  const theme = useSyncExternalStore(subscribeTheme, getClientSnap, getServerSnap);
   const mounted = useSyncExternalStore(subscribeMounted, getClientMounted, getServerMounted);
 
   useEffect(() => {
@@ -104,12 +109,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toggleTheme = useCallback(() => {
-    const active = readStoredTheme();
+    const active = readStoredTheme(defaultTheme);
     setTheme(active === "dark" ? "light" : "dark");
-  }, [setTheme]);
+  }, [setTheme, defaultTheme]);
 
   return (
-    <ThemeContext.Provider value={{ theme: mounted ? theme : DEFAULT_THEME, mounted, setTheme, toggleTheme }}>
+    <ThemeContext.Provider value={{ theme: mounted ? theme : defaultTheme, mounted, setTheme, toggleTheme }}>
       {children}
     </ThemeContext.Provider>
   );
@@ -153,8 +158,8 @@ export function ThemeToggle({
   compact?: boolean;
   className?: string;
 }) {
-  const { theme, mounted, toggleTheme } = useTheme();
-  const isDark = !mounted || theme === "dark";
+  const { theme, toggleTheme } = useTheme();
+  const isDark = theme === "dark";
   const label = isDark ? lightLabel : darkLabel;
 
   return (

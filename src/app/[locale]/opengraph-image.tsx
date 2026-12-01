@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { getStoreSettings } from "@/lib/catalog";
 
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
@@ -7,6 +8,17 @@ export const alt = "spotaya — park, pop the trunk, hang out";
 export default async function OgImage(props: { params: Promise<{ locale: string }> }) {
   const { locale } = await props.params;
   const isAr = locale === "ar";
+  const settings = await getStoreSettings();
+  const storeName = settings.storeName || "spotaya";
+
+  const pills = [
+    ...(settings.codEnabled !== false ? ["Cash on Delivery"] : []),
+    ...(settings.instapayEnabled !== false ? ["InstaPay"] : []),
+    ...(settings.autoDiscountPercent > 0
+      ? [`${settings.autoDiscountPercent}% Off > EGP ${settings.autoDiscountThreshold.toLocaleString("en-US")}`]
+      : []),
+    ...(settings.freeGameEnabled || settings.trunkOrganizerEnabled ? ["Bundle Free Gifts"] : []),
+  ];
 
   return new ImageResponse(
     (
@@ -33,7 +45,7 @@ export default async function OgImage(props: { params: Promise<{ locale: string 
             }}
           />
           <span style={{ fontSize: "34px", fontWeight: 800, letterSpacing: "-0.02em", color: "#ffffff" }}>
-            spotaya
+            {storeName}
           </span>
         </div>
 
@@ -53,12 +65,12 @@ export default async function OgImage(props: { params: Promise<{ locale: string 
             Park. Pop the trunk. Unfold. Hang out.
           </span>
           <span style={{ fontSize: "28px", color: "#b6c7be" }}>
-            Foldable trunk chairs, tables, hoodie blankets & party games across Egypt.
+            Foldable trunk chairs, tables, hoodie blankets &amp; party games across Egypt.
           </span>
         </div>
 
-        <div style={{ display: "flex", gap: "18px" }}>
-          {["Cash on Delivery", "InstaPay", "10% Off > EGP 700", "Bundle Free Gifts"].map((pill) => (
+        <div style={{ display: "flex", gap: "18px", flexWrap: "wrap" }}>
+          {pills.map((pill) => (
             <div
               key={pill}
               style={{
