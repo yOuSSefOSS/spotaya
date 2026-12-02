@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
+import { CartIcon } from "@/components/CartIcon";
 import { ThemeToggle } from "@/components/ThemeProvider";
 
 const NAV_ITEMS: Array<{ href: string; label: string; exact?: boolean; icon: ReactNode }> = [
@@ -23,12 +24,7 @@ const NAV_ITEMS: Array<{ href: string; label: string; exact?: boolean; icon: Rea
   {
     href: "/admin/orders",
     label: "Orders",
-    icon: (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M6 7h12l-1 13H7L6 7Z" />
-        <path d="M9 7a3 3 0 0 1 6 0" />
-      </svg>
-    ),
+    icon: <CartIcon size={16} strokeWidth={2} />,
   },
   {
     href: "/admin/products",

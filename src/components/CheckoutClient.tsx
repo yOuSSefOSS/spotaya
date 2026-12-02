@@ -966,7 +966,10 @@ export function CheckoutClient({
       </p>
 
       {/* Mobile Sticky Bottom Place Order Bar */}
-      <div className="lg:hidden fixed inset-x-0 bottom-0 z-30 border-t border-line-strong/80 bg-surface/[0.97] backdrop-blur-xl px-4 pt-2.5 safe-pb shadow-[0_-8px_30px_-10px_rgba(0,0,0,0.45)]">
+      <div
+        data-sticky-cta-bar="lg"
+        className="lg:hidden fixed inset-x-0 bottom-0 z-30 border-t border-line-strong/80 bg-surface/[0.97] backdrop-blur-xl px-4 pt-2.5 safe-pb shadow-[0_-8px_30px_-10px_rgba(0,0,0,0.45)]"
+      >
         <div className="mx-auto flex max-w-lg items-center gap-3">
           <div className="shrink-0">
             <p className="text-[10.5px] font-bold uppercase tracking-wider text-ink-muted">

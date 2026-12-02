@@ -9,7 +9,7 @@ import { switchLocalePath, type Locale } from "@/i18n/config";
 import { fmt, getDictionary } from "@/i18n";
 import type { CatalogMeta } from "@/lib/catalog-relations";
 import { useCart } from "./CartProvider";
-import { Magnetic } from "./motion/Magnetic";
+import { CartIcon } from "./CartIcon";
 import { ThemeToggle } from "./ThemeProvider";
 
 function LocaleSwitchLink({
@@ -32,7 +32,7 @@ function LocaleSwitchLink({
     <Link
       href={href}
       aria-label={ariaLabel}
-      className="inline-flex h-11 sm:h-9 min-w-[44px] sm:min-w-0 items-center justify-center gap-1 sm:gap-1.5 rounded-full border border-line bg-surface/90 px-2.5 sm:px-3 text-xs font-semibold text-ink hover:border-pine/50 hover:text-pine-text transition-all duration-200 hover:-translate-y-0.5 active:scale-95 shadow-xs"
+      className="inline-flex h-10 sm:h-9 min-w-[40px] sm:min-w-0 items-center justify-center gap-1 sm:gap-1.5 rounded-full border border-line bg-surface/90 px-2.5 sm:px-3 text-[11.5px] sm:text-xs font-semibold text-ink hover:border-pine/50 hover:text-pine-text transition-all duration-200 hover:-translate-y-0.5 active:scale-95 shadow-xs"
     >
       <svg
         width="13"
@@ -351,13 +351,13 @@ export function SiteHeader({
             })}
           </nav>
 
-          {/* Right Controls (44px mobile thumb targets) */}
+          {/* Right Controls (clean mobile spacing, zero crowding on 360px) */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <ThemeToggle
               lightLabel={dict.nav.lightMode}
               darkLabel={dict.nav.darkMode}
               compact
-              className="h-11 w-11 sm:h-9 sm:w-9"
+              className="h-10 w-10 sm:h-9 sm:w-9"
             />
 
             <Suspense
@@ -365,7 +365,7 @@ export function SiteHeader({
                 <Link
                   href={switchedHref}
                   aria-label={dict.nav.languageLabel}
-                  className="inline-flex h-11 sm:h-9 min-w-[44px] sm:min-w-0 items-center justify-center rounded-full border border-line bg-surface/90 px-2.5 sm:px-3 text-xs font-semibold text-ink hover:border-pine/50 transition-colors"
+                  className="inline-flex h-10 sm:h-9 min-w-[40px] sm:min-w-0 items-center justify-center rounded-full border border-line bg-surface/90 px-2.5 sm:px-3 text-[11.5px] sm:text-xs font-semibold text-ink hover:border-pine/50 transition-colors"
                 >
                   {dict.nav.language}
                 </Link>
@@ -379,44 +379,42 @@ export function SiteHeader({
               />
             </Suspense>
 
-            <Magnetic strength={0.2}>
-              <button
-                type="button"
-                onClick={openDrawer}
-                aria-label={dict.nav.cart}
-                className="glare-btn relative inline-flex h-11 sm:h-9 min-w-[44px] items-center justify-center gap-1.5 sm:gap-2 rounded-full bg-pine px-3 sm:px-4 text-xs font-bold text-white shadow-md shadow-pine/25 hover:bg-pine-dark"
-              >
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.1"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M6 7h12l-1 13H7L6 7Z" />
-                  <path d="M9 7a3 3 0 0 1 6 0" />
-                </svg>
-                <span className="hidden sm:inline">{dict.nav.cart}</span>
-                {itemCount > 0 && (
+            <button
+              type="button"
+              onClick={openDrawer}
+              aria-label={itemCount > 0 ? `${dict.nav.cart} (${itemCount})` : dict.nav.cart}
+              className={`relative inline-flex h-10 w-10 sm:h-9 sm:w-auto items-center justify-center sm:gap-2 rounded-full border sm:px-3.5 text-xs font-bold transition-all duration-200 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ochre ${
+                itemCount > 0
+                  ? "border-pine bg-pine text-white shadow-sm shadow-pine/25 hover:bg-pine-dark"
+                  : "border-line bg-surface/90 text-ink hover:border-pine/50 hover:text-pine-text shadow-xs"
+              }`}
+            >
+              <CartIcon size={17} strokeWidth={2.05} />
+              <span className="hidden sm:inline">{dict.nav.cart}</span>
+              {itemCount > 0 && (
+                <>
                   <span
-                    key={itemCount}
-                    className="animate-pop inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-ochre-bright px-1.5 text-[11px] font-extrabold text-[#0b130f] shadow-xs"
+                    key={`m-${itemCount}`}
+                    className="sm:hidden animate-pop absolute -top-1 -end-1 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-ochre-bright px-1 text-[10px] font-black leading-none text-[#0b130f] ring-2 ring-surface shadow-xs"
                   >
                     {itemCount}
                   </span>
-                )}
-              </button>
-            </Magnetic>
+                  <span
+                    key={`d-${itemCount}`}
+                    className="hidden sm:inline-flex animate-pop h-5 min-w-5 items-center justify-center rounded-full bg-ochre-bright px-1.5 text-[11px] font-extrabold leading-none text-[#0b130f] shadow-xs"
+                  >
+                    {itemCount}
+                  </span>
+                </>
+              )}
+            </button>
 
             <button
               type="button"
               onClick={() => setMobileOpen((v) => !v)}
               aria-label={mobileOpen ? dict.nav.close : dict.nav.menu}
               aria-expanded={mobileOpen}
-              className="md:hidden inline-flex h-11 w-11 items-center justify-center rounded-full border border-line bg-surface/90 text-ink hover:border-pine/50 transition-all active:scale-95"
+              className="md:hidden inline-flex h-10 w-10 items-center justify-center rounded-full border border-line bg-surface/90 text-ink hover:border-pine/50 transition-all active:scale-95"
             >
               {mobileOpen ? (
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">

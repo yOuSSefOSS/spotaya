@@ -38,6 +38,7 @@ const ar: Dictionary = {
   common: {
     currency: "ج.م",
     addToCart: "حط في السلة",
+    buyNow: "اشتري دلوقتي",
     added: "اتضاف للسلة",
     viewDetails: "التفاصيل",
     soldOut: "خلصان",

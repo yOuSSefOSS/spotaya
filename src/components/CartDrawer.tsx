@@ -9,6 +9,7 @@ import { trackAnalyticsEvent } from "@/lib/analytics";
 import type { CatalogMeta } from "@/lib/catalog-relations";
 import { formatMoney } from "@/lib/format";
 import { MAX_BUNDLE_QTY, MAX_PRODUCT_QTY, useCart } from "./CartProvider";
+import { CartIcon } from "./CartIcon";
 import { ProductVisual } from "./ProductVisual";
 
 export type CartUpsellProduct = {
@@ -206,6 +207,7 @@ export function CartDrawer({
         {/* Drawer Header */}
         <div className="flex items-center justify-between border-b border-line px-4 sm:px-5 py-3.5 sm:py-4">
           <div className="flex items-center gap-2.5">
+            <CartIcon size={20} strokeWidth={2.05} className="text-pine-text" />
             <h2 className="text-lg font-extrabold tracking-tight text-ink">{dict.cart.title}</h2>
             {priced && priced.itemCount > 0 && (
               <span className="rounded-full bg-pine/15 px-2.5 py-0.5 text-xs font-extrabold text-pine-text">
@@ -230,10 +232,7 @@ export function CartDrawer({
         {items.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center px-6 text-center gap-5">
             <div className="h-20 w-20 rounded-3xl border border-line bg-canvas flex items-center justify-center text-pine-text shadow-inner">
-              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <path d="M6 7h12l-1 13H7L6 7Z" />
-                <path d="M9 7a3 3 0 0 1 6 0" />
-              </svg>
+              <CartIcon size={34} strokeWidth={1.75} />
             </div>
             <p className="text-base font-bold text-ink">{dict.cart.empty}</p>
             <Link

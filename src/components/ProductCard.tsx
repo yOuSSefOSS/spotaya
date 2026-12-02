@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import type { Locale } from "@/i18n/config";
 import { fmt, getDictionary } from "@/i18n";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { deriveShortChairName } from "@/lib/catalog-relations";
 import { formatMoney } from "@/lib/format";
 import type { ProductWithVariants } from "@/lib/pricing";
+import { CartIcon, CheckIcon } from "./CartIcon";
 import { useCart } from "./CartProvider";
 import { SpotlightCard } from "./motion/SpotlightCard";
 import { ColorSwatch, ProductVisual } from "./ProductVisual";
@@ -24,12 +26,20 @@ export function ProductCard({
   lowStockThreshold?: number;
 }) {
   const dict = getDictionary(locale);
-  const { addProduct } = useCart();
+  const router = useRouter();
+  const { items, addProduct, closeDrawer } = useCart();
 
   const activeVariants = product.variants.filter((v) => v.active);
   const firstInStock = activeVariants.find((v) => v.stock > 0) ?? activeVariants[0];
   const [selectedId, setSelectedId] = useState<number>(firstInStock?.id ?? 0);
   const [justAdded, setJustAdded] = useState(false);
+  const addedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
+    };
+  }, []);
 
   const selected = activeVariants.find((v) => v.id === selectedId) ?? firstInStock;
   const inStock = Boolean(selected && selected.stock > 0);
@@ -40,7 +50,7 @@ export function ProductCard({
 
   const handleAdd = () => {
     if (!selected || !inStock) return;
-    addProduct(product.id, selected.id, 1, true);
+    addProduct(product.id, selected.id, 1, false);
     trackAnalyticsEvent("AddToCart", {
       contentId: product.slug,
       contentName: `${product.name} - ${selected.name}`,
@@ -48,7 +58,27 @@ export function ProductCard({
       numItems: 1,
     });
     setJustAdded(true);
-    setTimeout(() => setJustAdded(false), 1400);
+    if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
+    addedTimerRef.current = window.setTimeout(() => setJustAdded(false), 1500);
+  };
+
+  const handleBuyNow = () => {
+    if (!selected || !inStock) return;
+    const existingQty =
+      items.find(
+        (it) => it.kind === "product" && it.productId === product.id && it.variantId === selected.id,
+      )?.quantity ?? 0;
+    if (existingQty < selected.stock) {
+      addProduct(product.id, selected.id, 1, false);
+      trackAnalyticsEvent("AddToCart", {
+        contentId: product.slug,
+        contentName: `${product.name} - ${selected.name}`,
+        value: product.price,
+        numItems: 1,
+      });
+    }
+    closeDrawer();
+    router.push(`/${locale}/checkout`);
   };
 
   return (
@@ -113,7 +143,7 @@ export function ProductCard({
         </div>
       </Link>
 
-      <div className="flex flex-1 flex-col p-4 sm:p-5">
+      <div className="flex flex-1 flex-col p-4 sm:p-5 @container">
         <div className="flex items-start justify-between gap-2 min-h-[2.5rem]">
           <Link
             href={`/${locale}/products/${product.slug}`}
@@ -140,7 +170,7 @@ export function ProductCard({
         {/* Colorway Swatches */}
         {activeVariants.length > 1 && (
           <div className="mt-3.5 flex items-center justify-between gap-2 rounded-2xl border border-line/70 bg-canvas/60 px-3 py-0.5">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {activeVariants.map((variant) => (
                 <ColorSwatch
                   key={variant.id}
@@ -150,7 +180,10 @@ export function ProductCard({
                   pattern={variant.pattern}
                   selected={selected?.id === variant.id}
                   disabled={variant.stock <= 0}
-                  onClick={() => setSelectedId(variant.id)}
+                  onClick={() => {
+                    setSelectedId(variant.id);
+                    setJustAdded(false);
+                  }}
                   size="sm"
                 />
               ))}
@@ -163,38 +196,48 @@ export function ProductCard({
           </div>
         )}
 
-        <div className="mt-auto pt-4 flex items-center gap-2">
-          <button
-            type="button"
-            disabled={!inStock}
-            onClick={handleAdd}
-            className={`glare-btn flex-1 min-h-[44px] rounded-full px-4 py-2.5 text-xs sm:text-sm font-bold ${
-              !inStock
-                ? "bg-canvas-deep text-ink-muted cursor-not-allowed"
-                : justAdded
-                  ? "bg-pine text-white shadow-md shadow-pine/30"
-                  : "bg-ink text-ink-inv hover:bg-pine hover:text-white shadow-sm hover:shadow-md hover:shadow-pine/25"
-            }`}
-          >
-            {!inStock
-              ? dict.common.soldOut
-              : justAdded
-                ? `${dict.common.added} ✓`
-                : dict.common.addToCart}
-          </button>
-
-          <Link
-            href={`/${locale}/products/${product.slug}`}
-            className="group/view inline-flex min-h-[44px] items-center gap-1 rounded-full border border-line bg-canvas/70 px-4 py-2.5 text-xs sm:text-sm font-semibold text-ink hover:border-pine/60 hover:text-pine-text transition-all duration-200 hover:-translate-y-0.5 active:scale-95"
-          >
-            <span>{dict.common.viewDetails}</span>
-            <span
-              aria-hidden="true"
-              className="transition-transform duration-200 group-hover/view:translate-x-0.5 rtl:group-hover/view:-translate-x-0.5"
+        <div className="mt-auto pt-4">
+          {!inStock ? (
+            <button
+              type="button"
+              disabled
+              className="flex min-h-[44px] w-full items-center justify-center rounded-full bg-canvas-deep px-4 py-2.5 text-xs sm:text-sm font-bold text-ink-muted cursor-not-allowed"
             >
-              {locale === "ar" ? "←" : "→"}
-            </span>
-          </Link>
+              {dict.common.soldOut}
+            </button>
+          ) : (
+            <div className="grid grid-cols-1 @[255px]:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleAdd}
+                className={`inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border px-3 py-2 text-xs font-bold whitespace-nowrap transition-all duration-200 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine ${
+                  justAdded
+                    ? "border-pine bg-pine text-white shadow-sm shadow-pine/25"
+                    : "border-line-strong bg-canvas/85 text-ink hover:border-pine hover:bg-pine/10 hover:text-pine-text"
+                }`}
+              >
+                {justAdded ? (
+                  <>
+                    <CheckIcon size={14} />
+                    <span>{dict.common.added}</span>
+                  </>
+                ) : (
+                  <>
+                    <CartIcon size={15} strokeWidth={2.1} />
+                    <span>{dict.common.addToCart}</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleBuyNow}
+                className="glare-btn inline-flex min-h-[44px] w-full items-center justify-center rounded-full bg-ochre px-3 py-2 text-xs font-extrabold text-[#0b130f] whitespace-nowrap shadow-sm shadow-ochre/20 hover:bg-ochre-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ochre"
+              >
+                {dict.common.buyNow}
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </SpotlightCard>

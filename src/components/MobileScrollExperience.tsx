@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n";
-import { formatMoney } from "@/lib/format";
+import { CartIcon } from "./CartIcon";
 import { useCart } from "./CartProvider";
 
 /**
@@ -28,7 +28,7 @@ export function MobileScrollExperience({
 }) {
   const dict = getDictionary(locale);
   const pathname = usePathname() || `/${locale}`;
-  const { itemCount, priced, openDrawer, drawerOpen } = useCart();
+  const { itemCount, openDrawer, drawerOpen } = useCart();
 
   const progressBarRef = useRef<HTMLDivElement | null>(null);
   const lastScrollYRef = useRef(0);
@@ -136,10 +136,6 @@ export function MobileScrollExperience({
   const isBundles = pathname.startsWith(`/${locale}/bundles`);
   const isTrack = pathname.startsWith(`/${locale}/track`);
 
-  const liveTotal = priced
-    ? Math.max(0, priced.subtotal - priced.autoDiscount - priced.promoDiscount)
-    : null;
-
   return (
     <>
       {/* 1. Hairline GPU Scroll Progress Bar (top edge of viewport) */}
@@ -188,6 +184,7 @@ export function MobileScrollExperience({
       {/* 3. Smart Mobile Floating Bottom Navigation & Cart Dock (< md) */}
       {shouldRenderDock && (
         <nav
+          data-mobile-dock-bar={dockVisible ? "visible" : "hidden"}
           aria-label={dict.nav.menu}
           className={`md:hidden fixed inset-x-3 z-30 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             dockVisible
@@ -256,29 +253,25 @@ export function MobileScrollExperience({
             <button
               type="button"
               onClick={openDrawer}
-              aria-label={dict.nav.cart}
-              className={`relative flex min-h-[46px] shrink-0 items-center justify-center gap-1.5 rounded-2xl px-3.5 text-xs font-extrabold transition-all active:scale-95 ${
+              aria-label={itemCount > 0 ? `${dict.nav.cart} (${itemCount})` : dict.nav.cart}
+              className={`relative flex min-h-[46px] flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl px-1.5 text-[10.5px] font-bold transition-all active:scale-95 ${
                 itemCount > 0
-                  ? "bg-ochre text-[#0b130f] shadow-md shadow-ochre/30"
-                  : "bg-pine text-white shadow-sm shadow-pine/25"
+                  ? "bg-pine text-white shadow-sm shadow-pine/25"
+                  : "text-ink-muted hover:text-ink"
               }`}
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M6 7h12l-1 13H7L6 7Z" />
-                <path d="M9 7a3 3 0 0 1 6 0" />
-              </svg>
-              {itemCount > 0 ? (
-                <span className="flex flex-col items-start leading-none">
-                  <span className="text-[11px] font-black">{itemCount}</span>
-                  {liveTotal !== null && liveTotal > 0 && (
-                    <span className="text-[9.5px] font-bold opacity-85">
-                      {formatMoney(liveTotal, locale)}
-                    </span>
-                  )}
-                </span>
-              ) : (
-                <span>{dict.nav.cart}</span>
-              )}
+              <span className="relative inline-flex items-center justify-center">
+                <CartIcon size={17} strokeWidth={2.05} />
+                {itemCount > 0 && (
+                  <span
+                    key={itemCount}
+                    className="animate-pop absolute -top-1.5 -end-2.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-ochre-bright px-1 text-[9.5px] font-black leading-none text-[#0b130f] shadow-xs"
+                  >
+                    {itemCount}
+                  </span>
+                )}
+              </span>
+              <span className="truncate max-w-full">{dict.nav.cart}</span>
             </button>
           </div>
         </nav>

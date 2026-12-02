@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Bundle, StoreSettings } from "@/db/schema";
 import type { Locale } from "@/i18n/config";
 import { fmt, getDictionary } from "@/i18n";
@@ -11,7 +12,8 @@ import {
 } from "@/lib/catalog-relations";
 import { formatMoney } from "@/lib/format";
 import type { ProductWithVariants } from "@/lib/pricing";
-import { MAX_BUNDLE_QTY, useCart } from "./CartProvider";
+import { CartIcon, CheckIcon } from "./CartIcon";
+import { makeBundleKey, MAX_BUNDLE_QTY, useCart } from "./CartProvider";
 import { SpotlightCard } from "./motion/SpotlightCard";
 import { ProductVisual, type BundleSlotColorPreview } from "./ProductVisual";
 
@@ -36,7 +38,8 @@ export function BundleBuilderClient({
   separateTotal: number;
 }) {
   const dict = getDictionary(locale);
-  const { addBundle } = useCart();
+  const router = useRouter();
+  const { items, addBundle, closeDrawer } = useCart();
 
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const variantById = useMemo(() => {
@@ -75,6 +78,13 @@ export function BundleBuilderClient({
   const [picks, setPicks] = useState<Record<string, SlotPick>>(buildMixPicks);
   const [bundleQty, setBundleQty] = useState(1);
   const [added, setAdded] = useState(false);
+  const addedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
+    };
+  }, []);
 
   // Fire ViewContent analytics
   useEffect(() => {
@@ -220,7 +230,7 @@ export function BundleBuilderClient({
       productId: picks[slot.key].productId,
       variantId: picks[slot.key].variantId,
     }));
-    addBundle(bundle.id, selections, bundleQty, true);
+    addBundle(bundle.id, selections, bundleQty, false);
     trackAnalyticsEvent("AddToCart", {
       contentId: bundle.slug,
       contentName: bundle.name,
@@ -228,12 +238,36 @@ export function BundleBuilderClient({
       numItems: bundleQty,
     });
     setAdded(true);
-    setTimeout(() => setAdded(false), 1500);
+    if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
+    addedTimerRef.current = window.setTimeout(() => setAdded(false), 1500);
+  };
+
+  const handleBuyNow = () => {
+    if (!allSlotsComplete || stockExceeded) return;
+    const selections = bundle.slots.map((slot) => ({
+      slotKey: slot.key,
+      productId: picks[slot.key].productId,
+      variantId: picks[slot.key].variantId,
+    }));
+    const bundleKey = makeBundleKey(bundle.id, selections);
+    const existingQty = items.find((it) => it.kind === "bundle" && it.key === bundleKey)?.quantity ?? 0;
+    const toAdd = Math.max(0, Math.min(bundleQty, maxBundlesPossible - existingQty));
+    if (toAdd > 0) {
+      addBundle(bundle.id, selections, toAdd, false);
+      trackAnalyticsEvent("AddToCart", {
+        contentId: bundle.slug,
+        contentName: bundle.name,
+        value: bundle.price * toAdd,
+        numItems: toAdd,
+      });
+    }
+    closeDrawer();
+    router.push(`/${locale}/checkout`);
   };
 
   return (
     <>
-      <div className="grid gap-8 lg:gap-10 lg:grid-cols-12 lg:items-start pb-20 md:pb-0">
+      <div className="grid gap-8 lg:gap-10 lg:grid-cols-12 lg:items-start pb-28 md:pb-0">
         {/* Left: Live Visual Preview + Unlocked Free Gifts Card */}
         <div className="min-w-0 lg:col-span-5 space-y-5 lg:sticky lg:top-28">
           <SpotlightCard
@@ -538,74 +572,132 @@ export function BundleBuilderClient({
               </p>
             )}
 
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="inline-flex items-center rounded-full border border-line bg-surface p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setBundleQty((q) => Math.max(1, q - 1))}
-                  className="h-11 w-11 rounded-full flex items-center justify-center text-lg font-bold text-ink hover:bg-canvas hover:text-pine-text transition-colors"
-                  aria-label="-"
-                >
-                  −
-                </button>
-                <span className="min-w-9 text-center text-sm font-extrabold text-ink">{bundleQty}</span>
-                <button
-                  type="button"
-                  disabled={bundleQty >= Math.max(1, maxBundlesPossible)}
-                  onClick={() => setBundleQty((q) => Math.min(Math.max(1, maxBundlesPossible), q + 1))}
-                  className="h-11 w-11 rounded-full flex items-center justify-center text-lg font-bold text-ink hover:bg-canvas hover:text-pine-text transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
-                  aria-label="+"
-                >
-                  +
-                </button>
+            <div className="surface-card rounded-3xl p-4 sm:p-5 space-y-3.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="text-xs font-bold text-ink-muted">{dict.bundles.bundleQty}</span>
+                  <div className="inline-flex items-center rounded-full border border-line bg-canvas p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setBundleQty((q) => Math.max(1, q - 1))}
+                      className="h-10 w-10 rounded-full flex items-center justify-center text-lg font-bold text-ink hover:bg-surface hover:text-pine-text transition-colors"
+                      aria-label="-"
+                    >
+                      −
+                    </button>
+                    <span className="min-w-9 text-center text-sm font-extrabold text-ink">{bundleQty}</span>
+                    <button
+                      type="button"
+                      disabled={bundleQty >= Math.max(1, maxBundlesPossible)}
+                      onClick={() => setBundleQty((q) => Math.min(Math.max(1, maxBundlesPossible), q + 1))}
+                      className="h-10 w-10 rounded-full flex items-center justify-center text-lg font-bold text-ink hover:bg-surface hover:text-pine-text transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
+                      aria-label="+"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+                <p className="text-lg font-extrabold text-ink shrink-0">
+                  {formatMoney(bundle.price * bundleQty, locale)}
+                </p>
               </div>
 
-              <button
-                type="button"
-                disabled={!allSlotsComplete || stockExceeded}
-                onClick={handleAdd}
-                className={`glare-btn flex-1 min-w-[200px] min-h-[48px] rounded-full px-6 py-4 text-sm font-extrabold ${
-                  !allSlotsComplete || stockExceeded
-                    ? "bg-canvas-deep text-ink-muted cursor-not-allowed"
-                    : added
-                      ? "bg-pine text-white shadow-lg shadow-pine/30"
-                      : "bg-ochre text-[#0b130f] hover:bg-ochre-hover shadow-xl shadow-ochre/25"
-                }`}
-              >
-                {added
-                  ? `${dict.common.added} ✓`
-                  : `${dict.bundles.addBundle} · ${formatMoney(bundle.price * bundleQty, locale)}`}
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={!allSlotsComplete || stockExceeded}
+                  onClick={handleAdd}
+                  className={`inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full border px-5 py-3 text-sm font-extrabold whitespace-nowrap transition-all duration-200 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine ${
+                    !allSlotsComplete || stockExceeded
+                      ? "border-line bg-canvas-deep text-ink-muted cursor-not-allowed"
+                      : added
+                        ? "border-pine bg-pine text-white shadow-md shadow-pine/25"
+                        : "border-line-strong bg-canvas text-ink hover:border-pine hover:bg-pine/10 hover:text-pine-text"
+                  }`}
+                >
+                  {added ? (
+                    <>
+                      <CheckIcon size={16} />
+                      <span>{dict.common.added}</span>
+                    </>
+                  ) : (
+                    <>
+                      <CartIcon size={17} strokeWidth={2.05} />
+                      <span>{dict.bundles.addBundle}</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!allSlotsComplete || stockExceeded}
+                  onClick={handleBuyNow}
+                  className={`glare-btn inline-flex min-h-[48px] w-full items-center justify-center rounded-full px-5 py-3 text-sm font-extrabold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ochre ${
+                    !allSlotsComplete || stockExceeded
+                      ? "bg-canvas-deep text-ink-muted cursor-not-allowed"
+                      : "bg-ochre text-[#0b130f] hover:bg-ochre-hover shadow-lg shadow-ochre/25"
+                  }`}
+                >
+                  {dict.common.buyNow}
+                </button>
+              </div>
             </div>
           </div>
         </div>
       </div>
 
       {/* Mobile Sticky Bottom Bundle CTA */}
-      <div className="md:hidden fixed inset-x-0 bottom-0 z-30 border-t border-line-strong/80 bg-surface/[0.97] backdrop-blur-xl px-4 pt-2.5 safe-pb shadow-[0_-8px_30px_-10px_rgba(0,0,0,0.45)]">
-        <div className="mx-auto flex max-w-lg items-center gap-3">
-          <div className="shrink-0">
-            <p className="text-base font-extrabold text-ink leading-tight">
-              {formatMoney(bundle.price * bundleQty, locale)}
-            </p>
-            <p className="text-[11px] font-bold text-pine-text">
+      <div
+        data-sticky-cta-bar="md"
+        className="md:hidden fixed inset-x-0 bottom-0 z-30 border-t border-line-strong/80 bg-surface/[0.97] backdrop-blur-xl px-3.5 pt-2 safe-pb shadow-[0_-8px_30px_-10px_rgba(0,0,0,0.45)]"
+      >
+        <div className="mx-auto max-w-lg space-y-2">
+          <div className="flex items-center justify-between gap-2 px-1 text-xs">
+            <span className="font-bold text-pine-text">
               {completedCount}/{bundle.slots.length} · ×{bundleQty}
-            </p>
+            </span>
+            <span className="text-sm font-extrabold text-ink shrink-0">
+              {formatMoney(bundle.price * bundleQty, locale)}
+            </span>
           </div>
-          <button
-            type="button"
-            disabled={!allSlotsComplete || stockExceeded}
-            onClick={handleAdd}
-            className={`glare-btn flex-1 min-h-[46px] rounded-full px-5 py-2.5 text-sm font-extrabold ${
-              !allSlotsComplete || stockExceeded
-                ? "bg-canvas-deep text-ink-muted cursor-not-allowed"
-                : added
-                  ? "bg-pine text-white shadow-md shadow-pine/30"
-                  : "bg-ochre text-[#0b130f] shadow-lg shadow-ochre/25"
-            }`}
-          >
-            {added ? `${dict.common.added} ✓` : dict.bundles.addBundle}
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={!allSlotsComplete || stockExceeded}
+              onClick={handleAdd}
+              className={`inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border px-3 py-2 text-xs font-extrabold whitespace-nowrap transition-all active:scale-[0.98] ${
+                !allSlotsComplete || stockExceeded
+                  ? "border-line bg-canvas-deep text-ink-muted cursor-not-allowed"
+                  : added
+                    ? "border-pine bg-pine text-white shadow-sm shadow-pine/25"
+                    : "border-line-strong bg-canvas text-ink hover:border-pine hover:text-pine-text"
+              }`}
+            >
+              {added ? (
+                <>
+                  <CheckIcon size={14} />
+                  <span>{dict.common.added}</span>
+                </>
+              ) : (
+                <>
+                  <CartIcon size={15} strokeWidth={2.1} />
+                  <span>{dict.common.addToCart}</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              disabled={!allSlotsComplete || stockExceeded}
+              onClick={handleBuyNow}
+              className={`glare-btn inline-flex min-h-[44px] w-full items-center justify-center rounded-full px-3 py-2 text-xs font-extrabold whitespace-nowrap ${
+                !allSlotsComplete || stockExceeded
+                  ? "bg-canvas-deep text-ink-muted cursor-not-allowed"
+                  : "bg-ochre text-[#0b130f] shadow-md shadow-ochre/25"
+              }`}
+            >
+              {dict.common.buyNow}
+            </button>
+          </div>
         </div>
       </div>
     </>

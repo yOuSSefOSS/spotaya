@@ -42,13 +42,13 @@ export function WhatsAppFloat({
         {dict.whatsapp.label}
       </span>
 
-      <span className="relative flex h-12 w-12 items-center justify-center">
+      <span className="relative flex h-11 w-11 sm:h-12 sm:w-12 items-center justify-center">
         <span
           aria-hidden="true"
           className="animate-pulse-ring absolute inset-0 rounded-full bg-[#1C8A4B]/45"
         />
-        <span className="relative flex h-12 w-12 items-center justify-center rounded-full bg-[#1C8A4B] text-white shadow-xl shadow-[#1C8A4B]/30 ring-2 ring-surface transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-110 group-hover:bg-[#16743E] group-active:scale-95">
-          <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <span className="relative flex h-11 w-11 sm:h-12 sm:w-12 items-center justify-center rounded-full bg-[#1C8A4B] text-white shadow-xl shadow-[#1C8A4B]/30 ring-2 ring-surface transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-110 group-hover:bg-[#16743E] group-active:scale-95">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path d="M12.04 2a9.9 9.9 0 0 0-8.52 14.95L2 22l5.2-1.36A9.92 9.92 0 1 0 12.04 2Zm5.78 14.08c-.24.68-1.4 1.3-1.94 1.38-.5.07-1.14.1-1.84-.12-.43-.14-.98-.32-1.69-.63-2.97-1.28-4.9-4.29-5.05-4.49-.15-.2-1.2-1.6-1.2-3.05s.76-2.16 1.03-2.46c.27-.3.59-.37.79-.37h.57c.18 0 .43-.07.67.51.24.59.84 2.04.91 2.19.07.15.12.33.02.53-.1.2-.15.32-.29.5-.15.17-.31.38-.44.51-.15.15-.3.31-.13.61.17.3.76 1.25 1.63 2.02 1.12 1 2.06 1.31 2.36 1.46.3.15.47.12.64-.07.17-.2.74-.86.94-1.15.2-.3.4-.25.67-.15.27.1 1.72.81 2.02.96.3.15.5.22.57.34.07.12.07.71-.17 1.39Z" />
           </svg>
         </span>

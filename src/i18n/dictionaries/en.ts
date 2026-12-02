@@ -32,6 +32,7 @@ const en = {
   common: {
     currency: "EGP",
     addToCart: "Add to cart",
+    buyNow: "Buy now",
     added: "Added",
     viewDetails: "View",
     soldOut: "Sold out",

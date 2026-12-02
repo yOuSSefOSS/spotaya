@@ -216,11 +216,11 @@ type CartContextValue = {
 
 const CartContext = createContext<CartContextValue | null>(null);
 
-function makeProductKey(productId: number, variantId: number): string {
+export function makeProductKey(productId: number, variantId: number): string {
   return `p:${productId}:${variantId}`;
 }
 
-function makeBundleKey(bundleId: number, selections: CartBundleSelection[]): string {
+export function makeBundleKey(bundleId: number, selections: CartBundleSelection[]): string {
   const sig = [...selections]
     .sort((a, b) => a.slotKey.localeCompare(b.slotKey))
     .map((s) => `${s.slotKey}=${s.productId}:${s.variantId}`)
@@ -292,7 +292,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
 
   const addProduct = useCallback(
-    (productId: number, variantId: number, quantity = 1, openAfter = true) => {
+    (productId: number, variantId: number, quantity = 1, openAfter = false) => {
       const key = makeProductKey(productId, variantId);
       const safeQty = clampQty("product", quantity);
       writePersistedCart((prev) => {
@@ -311,7 +311,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   );
 
   const addBundle = useCallback(
-    (bundleId: number, selections: CartBundleSelection[], quantity = 1, openAfter = true) => {
+    (bundleId: number, selections: CartBundleSelection[], quantity = 1, openAfter = false) => {
       const key = makeBundleKey(bundleId, selections);
       const safeQty = clampQty("bundle", quantity);
       writePersistedCart((prev) => {

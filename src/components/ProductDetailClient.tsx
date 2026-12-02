@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { StoreSettings } from "@/db/schema";
 import type { Locale } from "@/i18n/config";
@@ -9,6 +10,7 @@ import { trackAnalyticsEvent } from "@/lib/analytics";
 import { deriveShortChairName, type CatalogMeta } from "@/lib/catalog-relations";
 import { formatMoney, getUploadThumbUrl } from "@/lib/format";
 import type { ProductWithVariants } from "@/lib/pricing";
+import { CartIcon, CheckIcon } from "./CartIcon";
 import { useCart } from "./CartProvider";
 import { SpotlightCard } from "./motion/SpotlightCard";
 import { ColorSwatch, ProductVisual } from "./ProductVisual";
@@ -37,7 +39,8 @@ export function ProductDetailClient({
   organizerBundle?: UpsellBundleSummary | null;
 }) {
   const dict = getDictionary(locale);
-  const { addProduct } = useCart();
+  const router = useRouter();
+  const { items, addProduct, closeDrawer } = useCart();
 
   const activeVariants = product.variants.filter((v) => v.active);
   const defaultVariant = activeVariants.find((v) => v.stock > 0) ?? activeVariants[0];
@@ -48,6 +51,13 @@ export function ProductDetailClient({
   const [zoomOpen, setZoomOpen] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const touchStartX = useRef<number | null>(null);
+  const addedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
+    };
+  }, []);
 
   const selected = activeVariants.find((v) => v.id === selectedId) ?? defaultVariant;
   const maxStock = selected?.stock ?? 0;
@@ -124,7 +134,7 @@ export function ProductDetailClient({
   const handleAdd = () => {
     if (!selected || !inStock) return;
     const count = Math.min(qty, maxQty);
-    addProduct(product.id, selected.id, count, true);
+    addProduct(product.id, selected.id, count, false);
     trackAnalyticsEvent("AddToCart", {
       contentId: product.slug,
       contentName: `${product.name} - ${selected.name}`,
@@ -132,14 +142,36 @@ export function ProductDetailClient({
       numItems: count,
     });
     setJustAdded(true);
-    setTimeout(() => setJustAdded(false), 1500);
+    if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
+    addedTimerRef.current = window.setTimeout(() => setJustAdded(false), 1500);
+  };
+
+  const handleBuyNow = () => {
+    if (!selected || !inStock) return;
+    const count = Math.min(qty, maxQty);
+    const existingQty =
+      items.find(
+        (it) => it.kind === "product" && it.productId === product.id && it.variantId === selected.id,
+      )?.quantity ?? 0;
+    const toAdd = Math.max(0, Math.min(count, maxStock - existingQty));
+    if (toAdd > 0) {
+      addProduct(product.id, selected.id, toAdd, false);
+      trackAnalyticsEvent("AddToCart", {
+        contentId: product.slug,
+        contentName: `${product.name} - ${selected.name}`,
+        value: product.price * toAdd,
+        numItems: toAdd,
+      });
+    }
+    closeDrawer();
+    router.push(`/${locale}/checkout`);
   };
 
   const codMaxFormatted = formatMoney(settings.codDirectMax, locale);
 
   return (
     <>
-      <div className="grid gap-8 lg:gap-10 lg:grid-cols-12 lg:items-start pb-20 md:pb-0">
+      <div className="grid gap-8 lg:gap-10 lg:grid-cols-12 lg:items-start pb-28 md:pb-0">
         {/* Visual / Swipeable Multi-Photo Gallery */}
         <div className="min-w-0 lg:col-span-6 space-y-3.5 lg:sticky lg:top-28">
           <SpotlightCard
@@ -265,11 +297,12 @@ export function ProductDetailClient({
                   <button
                     key={v.id}
                     type="button"
-                    onClick={() => {
-                      setSelectedId(v.id);
-                      setActiveSlide(0);
-                      setQty(1);
-                    }}
+                      onClick={() => {
+                        setSelectedId(v.id);
+                        setActiveSlide(0);
+                        setQty(1);
+                        setJustAdded(false);
+                      }}
                     className={`group overflow-hidden rounded-2xl border p-1.5 text-start transition-all duration-200 hover:-translate-y-0.5 active:scale-95 ${
                       active
                         ? "border-ochre ring-2 ring-ochre/30 bg-surface shadow-md"
@@ -386,6 +419,7 @@ export function ProductDetailClient({
                           setSelectedId(variant.id);
                           setActiveSlide(0);
                           setQty(1);
+                          setJustAdded(false);
                         }}
                       />
                     ))}
@@ -402,47 +436,73 @@ export function ProductDetailClient({
                 </div>
               )}
 
-              {/* Quantity + Add to Cart */}
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="inline-flex items-center rounded-full border border-line bg-canvas p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setQty((q) => Math.max(1, q - 1))}
-                    className="h-11 w-11 rounded-full flex items-center justify-center text-lg font-bold text-ink hover:bg-surface hover:text-pine-text transition-colors"
-                    aria-label="-"
-                  >
-                    −
-                  </button>
-                  <span className="min-w-9 text-center text-sm font-extrabold text-ink">{qty}</span>
-                  <button
-                    type="button"
-                    disabled={qty >= maxQty}
-                    onClick={() => setQty((q) => Math.min(maxQty, q + 1))}
-                    className="h-11 w-11 rounded-full flex items-center justify-center text-lg font-bold text-ink hover:bg-surface hover:text-pine-text transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
-                    aria-label="+"
-                  >
-                    +
-                  </button>
+              {/* Quantity + Two Clear Actions (Instant Add to Cart + Direct Buy Now) */}
+              <div className="space-y-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs font-bold text-ink-muted">{dict.common.quantity}</span>
+                  <div className="inline-flex items-center rounded-full border border-line bg-canvas p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setQty((q) => Math.max(1, q - 1))}
+                      className="h-10 w-10 rounded-full flex items-center justify-center text-lg font-bold text-ink hover:bg-surface hover:text-pine-text transition-colors"
+                      aria-label="-"
+                    >
+                      −
+                    </button>
+                    <span className="min-w-9 text-center text-sm font-extrabold text-ink">{qty}</span>
+                    <button
+                      type="button"
+                      disabled={qty >= maxQty}
+                      onClick={() => setQty((q) => Math.min(maxQty, q + 1))}
+                      className="h-10 w-10 rounded-full flex items-center justify-center text-lg font-bold text-ink hover:bg-surface hover:text-pine-text transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
+                      aria-label="+"
+                    >
+                      +
+                    </button>
+                  </div>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={!inStock}
-                  onClick={handleAdd}
-                  className={`glare-btn flex-1 min-w-[180px] min-h-[48px] rounded-full px-6 py-3.5 text-sm font-extrabold ${
-                    !inStock
-                      ? "bg-canvas-deep text-ink-muted cursor-not-allowed"
-                      : justAdded
-                        ? "bg-pine text-white shadow-lg shadow-pine/30"
-                        : "bg-ochre text-[#0b130f] hover:bg-ochre-hover shadow-lg shadow-ochre/25"
-                  }`}
-                >
-                  {!inStock
-                    ? dict.common.soldOut
-                    : justAdded
-                      ? `${dict.common.added} ✓`
-                      : dict.common.addToCart}
-                </button>
+                {!inStock ? (
+                  <button
+                    type="button"
+                    disabled
+                    className="flex min-h-[48px] w-full items-center justify-center rounded-full bg-canvas-deep px-6 py-3.5 text-sm font-extrabold text-ink-muted cursor-not-allowed"
+                  >
+                    {dict.common.soldOut}
+                  </button>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={handleAdd}
+                      className={`inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full border px-5 py-3 text-sm font-extrabold whitespace-nowrap transition-all duration-200 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine ${
+                        justAdded
+                          ? "border-pine bg-pine text-white shadow-md shadow-pine/25"
+                          : "border-line-strong bg-canvas text-ink hover:border-pine hover:bg-pine/10 hover:text-pine-text"
+                      }`}
+                    >
+                      {justAdded ? (
+                        <>
+                          <CheckIcon size={16} />
+                          <span>{dict.common.added}</span>
+                        </>
+                      ) : (
+                        <>
+                          <CartIcon size={17} strokeWidth={2.05} />
+                          <span>{dict.common.addToCart}</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleBuyNow}
+                      className="glare-btn inline-flex min-h-[48px] w-full items-center justify-center rounded-full bg-ochre px-5 py-3 text-sm font-extrabold text-[#0b130f] whitespace-nowrap shadow-lg shadow-ochre/25 hover:bg-ochre-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ochre"
+                    >
+                      {dict.common.buyNow}
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Delivery & Returnability Badges */}
@@ -619,38 +679,61 @@ export function ProductDetailClient({
         </div>
       </div>
 
-      {/* Mobile Sticky Bottom Add-to-Cart Bar */}
+      {/* Mobile Sticky Bottom Action Bar */}
       {!product.giftOnly && (
-        <div className="md:hidden fixed inset-x-0 bottom-0 z-30 border-t border-line-strong/80 bg-surface/[0.97] backdrop-blur-xl px-4 pt-2.5 safe-pb shadow-[0_-8px_30px_-10px_rgba(0,0,0,0.45)]">
-          <div className="mx-auto flex max-w-lg items-center gap-3">
-            <div className="min-w-0 shrink-0">
-              <p className="text-base font-extrabold text-ink leading-tight">
+        <div
+          data-sticky-cta-bar="md"
+          className="md:hidden fixed inset-x-0 bottom-0 z-30 border-t border-line-strong/80 bg-surface/[0.97] backdrop-blur-xl px-3.5 pt-2 safe-pb shadow-[0_-8px_30px_-10px_rgba(0,0,0,0.45)]"
+        >
+          <div className="mx-auto max-w-lg space-y-2">
+            <div className="flex items-center justify-between gap-2 px-1 text-xs">
+              <span className="font-semibold text-ink-muted truncate" dir="ltr">
+                {selected ? `${selected.name} · ×${qty}` : `×${qty}`}
+              </span>
+              <span className="text-sm font-extrabold text-ink shrink-0">
                 {formatMoney(product.price * qty, locale)}
-              </p>
-              {selected && (
-                <p className="text-[11px] font-semibold text-ink-muted truncate max-w-[120px]" dir="ltr">
-                  {selected.name} · ×{qty}
-                </p>
-              )}
+              </span>
             </div>
-            <button
-              type="button"
-              disabled={!inStock}
-              onClick={handleAdd}
-              className={`glare-btn flex-1 min-h-[46px] rounded-full px-5 py-2.5 text-sm font-extrabold ${
-                !inStock
-                  ? "bg-canvas-deep text-ink-muted cursor-not-allowed"
-                  : justAdded
-                    ? "bg-pine text-white shadow-md shadow-pine/30"
-                    : "bg-ochre text-[#0b130f] shadow-lg shadow-ochre/25"
-              }`}
-            >
-              {!inStock
-                ? dict.common.soldOut
-                : justAdded
-                  ? `${dict.common.added} ✓`
-                  : dict.common.addToCart}
-            </button>
+            {!inStock ? (
+              <button
+                type="button"
+                disabled
+                className="flex min-h-[44px] w-full items-center justify-center rounded-full bg-canvas-deep px-5 py-2.5 text-xs font-extrabold text-ink-muted cursor-not-allowed"
+              >
+                {dict.common.soldOut}
+              </button>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleAdd}
+                  className={`inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border px-3 py-2 text-xs font-extrabold whitespace-nowrap transition-all active:scale-[0.98] ${
+                    justAdded
+                      ? "border-pine bg-pine text-white shadow-sm shadow-pine/25"
+                      : "border-line-strong bg-canvas text-ink hover:border-pine hover:text-pine-text"
+                  }`}
+                >
+                  {justAdded ? (
+                    <>
+                      <CheckIcon size={14} />
+                      <span>{dict.common.added}</span>
+                    </>
+                  ) : (
+                    <>
+                      <CartIcon size={15} strokeWidth={2.1} />
+                      <span>{dict.common.addToCart}</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBuyNow}
+                  className="glare-btn inline-flex min-h-[44px] w-full items-center justify-center rounded-full bg-ochre px-3 py-2 text-xs font-extrabold text-[#0b130f] whitespace-nowrap shadow-md shadow-ochre/25"
+                >
+                  {dict.common.buyNow}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
