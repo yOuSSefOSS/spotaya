@@ -27,6 +27,14 @@ export async function generateMetadata(props: {
   const description =
     (resolved === "ar" ? product.taglineAr || product.descriptionAr : product.taglineEn || product.descriptionEn) ||
     `${product.name} — ${formatMoney(product.price, resolved)}`;
+  const shareDescription =
+    product.taglineAr ||
+    product.descriptionAr ||
+    `${product.name} — ${formatMoney(product.price, "ar")} · سيبك من دوشة الكافيهات، اطلبها دلوقتي كاش أو InstaPay.`;
+  const shareImageUrl =
+    product.imageUrl ||
+    product.variants.find((v) => v.active && v.imageUrl)?.imageUrl ||
+    "/images/spotaya-share-logo.png";
 
   return {
     title: `${product.name} — ${formatMoney(product.price, resolved)}`,
@@ -40,10 +48,20 @@ export async function generateMetadata(props: {
       },
     },
     openGraph: {
-      title: `${product.name} — ${formatMoney(product.price, resolved)}`,
-      description,
+      title: `${product.name} — ${formatMoney(product.price, "ar")}`,
+      description: shareDescription,
       url: `/${resolved}/products/${product.slug}`,
-      ...(product.imageUrl ? { images: [{ url: product.imageUrl, alt: product.name }] } : {}),
+      images: [
+        shareImageUrl === "/images/spotaya-share-logo.png"
+          ? { url: shareImageUrl, width: 1200, height: 630, alt: product.name }
+          : { url: shareImageUrl, alt: product.name },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: `${product.name} — ${formatMoney(product.price, "ar")}`,
+      description: shareDescription,
+      images: [shareImageUrl],
     },
   };
 }

@@ -35,6 +35,25 @@ async function buildAssets() {
     .png({ compressionLevel: 9 })
     .toFile(path.join(publicImagesDir, "spotaya-logo-sm.png"));
 
+  // Generate 1200x630 transparent share/OG preview featuring the exact no-bg logo centered cleanly
+  // (looks crisp in WhatsApp, Instagram, TikTok, and X link previews in both light & dark modes).
+  const ogLogoBuf = await sharp(trimmed)
+    .resize({ width: 1020, height: 470, fit: "inside", withoutEnlargement: true })
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+
+  await sharp({
+    create: {
+      width: 1200,
+      height: 630,
+      channels: 4,
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+    },
+  })
+    .composite([{ input: ogLogoBuf, gravity: "center" }])
+    .png({ palette: true, quality: 95, compressionLevel: 9 })
+    .toFile(path.join(publicImagesDir, "spotaya-share-logo.png"));
+
   // Generate crisp brand app icon & favicon (exact client palette #02421F + #FCAC09 pin).
   const iconSvg = Buffer.from(`
     <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">

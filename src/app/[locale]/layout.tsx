@@ -40,6 +40,15 @@ export async function generateMetadata(props: {
   const settings = await getStoreSettings();
   const storeName = settings.storeName || "spotaya";
   const siteUrl = getSiteUrl();
+  const arDict = getDictionary("ar");
+  const shareTitle = arDict.meta.title.replace(/^spotaya/i, storeName);
+  const shareDescription = arDict.meta.description;
+  const shareImage = {
+    url: "/images/spotaya-share-logo.png",
+    width: 1200,
+    height: 630,
+    alt: storeName,
+  };
 
   return {
     metadataBase: new URL(siteUrl),
@@ -59,15 +68,17 @@ export async function generateMetadata(props: {
     openGraph: {
       type: "website",
       siteName: storeName,
-      title: dict.meta.title,
-      description: dict.meta.description,
-      locale: resolved === "ar" ? "ar_EG" : "en_US",
+      title: shareTitle,
+      description: shareDescription,
+      locale: "ar_EG",
       url: `/${resolved}`,
+      images: [shareImage],
     },
     twitter: {
       card: "summary_large_image",
-      title: dict.meta.title,
-      description: dict.meta.description,
+      title: shareTitle,
+      description: shareDescription,
+      images: [shareImage.url],
     },
   };
 }

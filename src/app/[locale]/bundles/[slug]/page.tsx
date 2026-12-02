@@ -28,6 +28,11 @@ export async function generateMetadata(props: {
   const description =
     (resolved === "ar" ? bundle.taglineAr || bundle.descriptionAr : bundle.taglineEn || bundle.descriptionEn) ||
     `${bundle.name} — ${formatMoney(bundle.price, resolved)}`;
+  const shareDescription =
+    bundle.taglineAr ||
+    bundle.descriptionAr ||
+    `${bundle.name} — ${formatMoney(bundle.price, "ar")} · باكدج الشلة جاهز للشنطة بهدايا ببلاش.`;
+  const shareImageUrl = bundle.imageUrl || "/images/spotaya-share-logo.png";
 
   return {
     title: `${bundle.name} — ${formatMoney(bundle.price, resolved)}`,
@@ -41,10 +46,20 @@ export async function generateMetadata(props: {
       },
     },
     openGraph: {
-      title: `${bundle.name} — ${formatMoney(bundle.price, resolved)}`,
-      description,
+      title: `${bundle.name} — ${formatMoney(bundle.price, "ar")}`,
+      description: shareDescription,
       url: `/${resolved}/bundles/${bundle.slug}`,
-      ...(bundle.imageUrl ? { images: [{ url: bundle.imageUrl, alt: bundle.name }] } : {}),
+      images: [
+        shareImageUrl === "/images/spotaya-share-logo.png"
+          ? { url: shareImageUrl, width: 1200, height: 630, alt: bundle.name }
+          : { url: shareImageUrl, alt: bundle.name },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: `${bundle.name} — ${formatMoney(bundle.price, "ar")}`,
+      description: shareDescription,
+      images: [shareImageUrl],
     },
   };
 }
