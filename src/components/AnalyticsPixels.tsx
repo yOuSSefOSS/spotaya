@@ -1,5 +1,6 @@
 "use client";
 
+import { Analytics } from "@vercel/analytics/next";
 import { usePathname, useSearchParams } from "next/navigation";
 import Script from "next/script";
 import { Suspense, useEffect } from "react";
@@ -57,6 +58,21 @@ export function AnalyticsPixels({
 
   return (
     <>
+      <Analytics
+        beforeSend={(event) => {
+          try {
+            const parsed = new URL(event.url);
+            if (parsed.searchParams.has("token")) {
+              parsed.searchParams.delete("token");
+              return { ...event, url: parsed.toString() };
+            }
+          } catch {
+            // keep original event url if parsing fails
+          }
+          return event;
+        }}
+      />
+
       <Suspense fallback={null}>
         <PixelRouteObserver gaId={cleanGa || undefined} />
       </Suspense>

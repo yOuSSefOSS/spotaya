@@ -43,6 +43,7 @@ export function proxy(request: NextRequest) {
   // Skip static assets and API routes completely
   if (
     pathname.startsWith("/_next") ||
+    pathname.startsWith("/_vercel") ||
     pathname.startsWith("/api") ||
     pathname.startsWith("/images/") ||
     pathname.startsWith("/uploads/") ||
@@ -74,7 +75,7 @@ export function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     {
-      source: "/((?!_next/static|_next/image|favicon.ico|icon.png|apple-icon.png).*)",
+      source: "/((?!_next/static|_next/image|_vercel|favicon.ico|icon.png|apple-icon.png).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

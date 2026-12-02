@@ -28,7 +28,8 @@ export function buildCspHeader(
     "'self'",
     `'nonce-${nonce}'`,
     `'${THEME_INIT_SCRIPT_HASH}'`,
-    // Allow optional configured marketing pixels (Meta, TikTok, GA4)
+    // Allow Vercel Analytics & optional configured marketing pixels (Meta, TikTok, GA4)
+    "https://va.vercel-scripts.com",
     "https://connect.facebook.net",
     "https://analytics.tiktok.com",
     "https://www.googletagmanager.com",
@@ -45,6 +46,8 @@ export function buildCspHeader(
 
   const connectSrc = [
     "'self'",
+    "https://va.vercel-scripts.com",
+    "https://vitals.vercel-insights.com",
     "https://www.google-analytics.com",
     "https://region1.google-analytics.com",
     "https://www.facebook.com",
