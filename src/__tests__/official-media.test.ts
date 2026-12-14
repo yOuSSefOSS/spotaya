@@ -1,0 +1,234 @@
+import fs from "node:fs";
+import path from "node:path";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createPgliteHandle, type DB } from "@/db";
+import {
+  countPendingOfficialMediaUpdates,
+  syncOfficialCatalogMedia,
+} from "@/db/official-media-sync";
+import { bundles, products, productVariants } from "@/db/schema";
+import { getAllProductsWithVariants, getBundles } from "@/lib/catalog";
+import { getUploadThumbUrl } from "@/lib/format";
+import {
+  enrichProductWithOfficialMedia,
+  getVariantGalleryPhotos,
+  OFFICIAL_BUNDLE_IMAGES,
+  OFFICIAL_HERO_IMAGES,
+  OFFICIAL_PRODUCT_SPECS,
+} from "@/lib/official-catalog-media";
+
+describe("official customer product media & color-isolated galleries", () => {
+  it("resolves every official product/color photo set without leaking across colors", () => {
+    const everyday = {
+      slug: "everyday-trunk-chair",
+      category: "chairs" as const,
+      tier: "everyday" as const,
+      imageUrl: "/images/products/everyday-black-1.webp",
+      galleryUrls: [],
+    };
+    const blackGallery = getVariantGalleryPhotos(everyday, {
+      name: "Black",
+      pattern: "solid",
+      imageUrl: "/images/products/everyday-black-1.webp",
+    });
+    const beigeGallery = getVariantGalleryPhotos(everyday, {
+      name: "Beige",
+      pattern: "solid",
+      imageUrl: "/images/products/everyday-beige-1.webp",
+    });
+    const leafGallery = getVariantGalleryPhotos(everyday, {
+      name: "Leaf Print",
+      pattern: "leaf",
+      imageUrl: "/images/products/everyday-leaf-1.webp",
+    });
+
+    // Multiple photos for Everyday Black (3 chair angles + carry bag)
+    expect(blackGallery).toEqual([
+      "/images/products/everyday-black-1.webp",
+      "/images/products/everyday-black-2.webp",
+      "/images/products/everyday-black-3.webp",
+      "/images/products/everyday-carry-bag.webp",
+    ]);
+
+    // Strict color isolation: Beige & Leaf Print never show Black's extra angles
+    expect(beigeGallery).toEqual([
+      "/images/products/everyday-beige-1.webp",
+      "/images/products/everyday-carry-bag.webp",
+    ]);
+    expect(leafGallery).toEqual([
+      "/images/products/everyday-leaf-1.webp",
+      "/images/products/everyday-carry-bag.webp",
+    ]);
+
+    // Pro chair distinguishes Olive Green vs Forest Green vs Black vs Sand Beige
+    const pro = {
+      slug: "pro-trunk-chair",
+      category: "chairs" as const,
+      tier: "pro" as const,
+      imageUrl: null,
+      galleryUrls: [],
+    };
+    expect(
+      getVariantGalleryPhotos(pro, { name: "Olive Green", pattern: "solid", imageUrl: null }),
+    ).toEqual([
+      "/images/products/pro-olive-green-1.webp",
+      "/images/products/pro-carry-bag.webp",
+    ]);
+    expect(
+      getVariantGalleryPhotos(pro, { name: "Forest Green", pattern: "solid", imageUrl: null }),
+    ).toEqual([
+      "/images/products/pro-forest-green-1.webp",
+      "/images/products/pro-carry-bag.webp",
+    ]);
+    expect(
+      getVariantGalleryPhotos(pro, { name: "Sand Beige", pattern: "solid", imageUrl: null }),
+    ).toEqual([
+      "/images/products/pro-sand-beige-1.webp",
+      "/images/products/pro-carry-bag.webp",
+    ]);
+
+    // Table gets all 5 studio setup/fold sequence photos
+    const table = {
+      slug: "fold-flat-trunk-table",
+      category: "tables" as const,
+      tier: null,
+      imageUrl: null,
+      galleryUrls: [],
+    };
+    expect(
+      getVariantGalleryPhotos(table, { name: "Standard", pattern: "solid", imageUrl: null }),
+    ).toHaveLength(5);
+
+    // Custom admin-uploaded photo takes strict priority and is never replaced
+    expect(
+      getVariantGalleryPhotos(everyday, {
+        name: "Black",
+        pattern: "solid",
+        imageUrl: "/api/uploads/1795998761490-ff89278a7b04.webp",
+      }),
+    ).toEqual(["/api/uploads/1795998761490-ff89278a7b04.webp"]);
+  });
+
+  it("ensures every official WebP asset and paired thumbnail exists in public/images", () => {
+    const publicDir = path.resolve(import.meta.dirname, "../../public");
+    for (const heroUrl of Object.values(OFFICIAL_HERO_IMAGES)) {
+      expect(fs.existsSync(path.join(publicDir, heroUrl)), `Missing ${heroUrl}`).toBe(true);
+    }
+    const allProductUrls = new Set<string>([
+      ...Object.values(OFFICIAL_BUNDLE_IMAGES),
+      ...OFFICIAL_PRODUCT_SPECS.flatMap((s) => [
+        s.primaryImageUrl,
+        ...s.productGalleryUrls,
+        ...s.colorways.flatMap((c) => c.photos),
+      ]),
+    ]);
+    for (const url of allProductUrls) {
+      expect(fs.existsSync(path.join(publicDir, url)), `Missing ${url}`).toBe(true);
+      const thumb = getUploadThumbUrl(url);
+      expect(thumb, `Expected thumb URL for ${url}`).toBeTruthy();
+      expect(fs.existsSync(path.join(publicDir, thumb!)), `Missing ${thumb}`).toBe(true);
+    }
+  });
+
+  it("removes How It Works, hero subtitle, and hero prices while using official hero background", () => {
+    const homePagePath = path.resolve(import.meta.dirname, "../app/[locale]/page.tsx");
+    const src = fs.readFileSync(homePagePath, "utf8");
+    expect(src).not.toContain('id="how-it-works"');
+    expect(src).not.toContain("dict.home.howTitle");
+    expect(src).not.toContain("dict.hero.fromPrice");
+    expect(src).not.toContain("heroSubtitle");
+    expect(src).toContain("OFFICIAL_HERO_IMAGES.desktop");
+    expect(src).toContain("OFFICIAL_HERO_IMAGES.mobile");
+  });
+});
+
+describe("idempotent official catalog media DB sync (legacy Supabase upgrade)", () => {
+  let db: DB;
+  let closeDb: (() => Promise<void>) | null = null;
+
+  beforeAll(async () => {
+    const handle = await createPgliteHandle("memory://", { seed: true });
+    db = handle.db;
+    closeDb = handle.close;
+  });
+
+  afterAll(async () => {
+    if (closeDb) await closeDb();
+  });
+
+  it("upgrades a legacy placeholder-seeded database without overwriting prices, names, or stock", async () => {
+    // Simulate an older live Supabase database with placeholder colorways, null images, and custom price/stock
+    const [everyday] = await db
+      .select()
+      .from(products)
+      .where(eq(products.slug, "everyday-trunk-chair"));
+    const [pro] = await db
+      .select()
+      .from(products)
+      .where(eq(products.slug, "pro-trunk-chair"));
+    const [table] = await db
+      .select()
+      .from(products)
+      .where(eq(products.slug, "fold-flat-trunk-table"));
+
+    await db.update(products).set({ imageUrl: null, galleryUrls: [], price: 499 }).where(eq(products.id, everyday.id));
+    await db.update(products).set({ imageUrl: null, galleryUrls: [] }).where(eq(products.id, pro.id));
+    await db.update(products).set({ imageUrl: null, galleryUrls: [] }).where(eq(products.id, table.id));
+    await db.update(bundles).set({ imageUrl: null });
+
+    await db.delete(productVariants).where(eq(productVariants.productId, everyday.id));
+    await db.insert(productVariants).values([
+      { productId: everyday.id, name: "Beige", colorHex: "#D9C8A9", pattern: "solid", stock: 17, imageUrl: null, active: true, sortOrder: 0 },
+      { productId: everyday.id, name: "Navy", colorHex: "#22304A", pattern: "solid", stock: 20, imageUrl: null, active: true, sortOrder: 1 },
+      { productId: everyday.id, name: "Forest Green", colorHex: "#2E4B36", pattern: "solid", stock: 20, imageUrl: null, active: true, sortOrder: 2 },
+    ]);
+
+    const rawBefore = await getAllProductsWithVariants(
+      { activeOnly: false, includeGiftOnly: true, enrichMedia: false },
+      db,
+    );
+    const rawBundlesBefore = await getBundles({ activeOnly: false, enrichMedia: false }, db);
+    expect(countPendingOfficialMediaUpdates({ products: rawBefore, bundles: rawBundlesBefore })).toBeGreaterThan(0);
+
+    // Enriched storefront view already resolves Beige's photo before sync
+    const enrichedBefore = enrichProductWithOfficialMedia(
+      rawBefore.find((p) => p.slug === "everyday-trunk-chair")!,
+    );
+    expect(enrichedBefore.variants.find((v) => v.name === "Beige")?.imageUrl).toBe(
+      "/images/products/everyday-beige-1.webp",
+    );
+
+    const firstSync = await syncOfficialCatalogMedia(db);
+    expect(firstSync.addedVariants).toBeGreaterThanOrEqual(2); // Black & Leaf Print on Everyday
+    expect(firstSync.archivedLegacyVariants).toBe(2); // Navy & Forest Green on Everyday
+    expect(firstSync.updatedBundles).toBe(2);
+
+    const rawAfter = await getAllProductsWithVariants(
+      { activeOnly: false, includeGiftOnly: true, enrichMedia: false },
+      db,
+    );
+    const rawBundlesAfter = await getBundles({ activeOnly: false, enrichMedia: false }, db);
+
+    // Custom price & existing Beige stock preserved untouched
+    const evAfter = rawAfter.find((p) => p.slug === "everyday-trunk-chair")!;
+    expect(evAfter.price).toBe(499);
+    expect(evAfter.variants.find((v) => v.name === "Beige")?.stock).toBe(17);
+    expect(evAfter.variants.filter((v) => v.active).map((v) => v.name)).toEqual([
+      "Black",
+      "Beige",
+      "Leaf Print",
+    ]);
+
+    // Pending count drops to 0 and second run is a pure no-op
+    expect(countPendingOfficialMediaUpdates({ products: rawAfter, bundles: rawBundlesAfter })).toBe(0);
+    const secondSync = await syncOfficialCatalogMedia(db);
+    expect(secondSync).toEqual({
+      updatedProducts: 0,
+      addedVariants: 0,
+      updatedVariants: 0,
+      archivedLegacyVariants: 0,
+      updatedBundles: 0,
+    });
+  });
+});

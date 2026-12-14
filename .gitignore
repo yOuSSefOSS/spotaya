@@ -37,6 +37,7 @@ yarn-error.log*
 # local embedded postgres and user uploads
 /.data/
 /public/uploads/
+/assetts/
 
 # vercel
 .vercel

@@ -84,11 +84,11 @@ describe("orders transactional integration (in-memory PGlite Postgres)", () => {
   it("places a COD order at EGP 850 with 10% auto-discount AND direct COD (codDirectMax = 850)", async () => {
     const products = await getAllProductsWithVariants({ activeOnly: true }, db);
     const pro = products.find((p) => p.slug === "pro-trunk-chair")!;
-    const leaf = pro.variants.find((v) => v.pattern === "leaf")!;
+    const forest = pro.variants.find((v) => v.name === "Forest Green")!;
 
     const res = await placeOrder(
       {
-        items: [{ key: `p:${pro.id}:${leaf.id}`, kind: "product", productId: pro.id, variantId: leaf.id, quantity: 1 }],
+        items: [{ key: `p:${pro.id}:${forest.id}`, kind: "product", productId: pro.id, variantId: forest.id, quantity: 1 }],
         customerName: "Salma Pro",
         phone: "01122334455",
         governorateCode: "ALX",
@@ -119,11 +119,11 @@ describe("orders transactional integration (in-memory PGlite Postgres)", () => {
   it("places a COD order strictly > 850 EGP with 10% auto-discount and status 'pending_whatsapp'", async () => {
     const products = await getAllProductsWithVariants({ activeOnly: true }, db);
     const everyday = products.find((p) => p.slug === "everyday-trunk-chair")!;
-    const navy = everyday.variants.find((v) => v.name === "Navy")!;
+    const black = everyday.variants.find((v) => v.name === "Black")!;
 
     const res = await placeOrder(
       {
-        items: [{ key: `p:${everyday.id}:${navy.id}`, kind: "product", productId: everyday.id, variantId: navy.id, quantity: 2 }],
+        items: [{ key: `p:${everyday.id}:${black.id}`, kind: "product", productId: everyday.id, variantId: black.id, quantity: 2 }],
         customerName: "Karim HighCOD",
         phone: "01199887766",
         governorateCode: "CAI",
@@ -292,13 +292,13 @@ describe("orders transactional integration (in-memory PGlite Postgres)", () => {
   it("returns cart_issues (not empty_cart) when the sole cart item is out of stock", async () => {
     const products = await getAllProductsWithVariants({ activeOnly: true }, db);
     const everyday = products.find((p) => p.slug === "everyday-trunk-chair")!;
-    const forest = everyday.variants.find((v) => v.name === "Forest Green")!;
+    const leaf = everyday.variants.find((v) => v.pattern === "leaf")!;
 
-    await db.update(productVariants).set({ stock: 0 }).where(eq(productVariants.id, forest.id));
+    await db.update(productVariants).set({ stock: 0 }).where(eq(productVariants.id, leaf.id));
 
     const res = await placeOrder(
       {
-        items: [{ key: `p:${everyday.id}:${forest.id}`, kind: "product", productId: everyday.id, variantId: forest.id, quantity: 1 }],
+        items: [{ key: `p:${everyday.id}:${leaf.id}`, kind: "product", productId: everyday.id, variantId: leaf.id, quantity: 1 }],
         customerName: "Late Buyer",
         phone: "01055556666",
         governorateCode: "CAI",
@@ -317,7 +317,7 @@ describe("orders transactional integration (in-memory PGlite Postgres)", () => {
     }
 
     // Restore stock for cleanliness
-    await db.update(productVariants).set({ stock: forest.stock }).where(eq(productVariants.id, forest.id));
+    await db.update(productVariants).set({ stock: leaf.stock }).where(eq(productVariants.id, leaf.id));
   });
 
   it("replays idempotent order submission without deducting stock twice", async () => {

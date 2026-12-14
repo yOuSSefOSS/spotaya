@@ -24,9 +24,16 @@ interface VariantDraft {
   active: boolean;
 }
 
-export function ProductsManager({ initialProducts }: { initialProducts: ProductWithVariants[] }) {
+export function ProductsManager({
+  initialProducts,
+  pendingOfficialMediaCount = 0,
+}: {
+  initialProducts: ProductWithVariants[];
+  pendingOfficialMediaCount?: number;
+}) {
   const router = useRouter();
   const [products, setProducts] = useState(initialProducts);
+  const [pendingMediaCount, setPendingMediaCount] = useState(pendingOfficialMediaCount);
   const [editingId, setEditingId] = useState<number | "new" | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -406,6 +413,27 @@ export function ProductsManager({ initialProducts }: { initialProducts: ProductW
     );
   };
 
+  const syncOfficialPhotos = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/admin/catalog/sync-official-media", { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMessage({ ok: false, text: data.error || "Could not sync official photos & colorways" });
+        return;
+      }
+      setPendingMediaCount(0);
+      await reload();
+      setMessage({
+        ok: true,
+        text: `Synced official catalog media (${data.addedVariants ?? 0} colorway(s) added, ${data.updatedVariants ?? 0} updated, ${data.updatedProducts ?? 0} product(s), ${data.updatedBundles ?? 0} bundle(s)).`,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const addGalleryUrl = (url: string) => {
     const clean = url.trim();
     if (!clean) return;
@@ -430,6 +458,27 @@ export function ProductsManager({ initialProducts }: { initialProducts: ProductW
           + Add Product
         </button>
       </div>
+
+      {pendingMediaCount > 0 && (
+        <div className="rounded-3xl border border-ochre/40 bg-ochre/10 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1 max-w-2xl">
+            <p className="text-sm font-extrabold text-ink">
+              Official Studio Photos &amp; Colorways Ready ({pendingMediaCount} pending)
+            </p>
+            <p className="text-xs text-ink-muted leading-relaxed">
+              Syncs official customer chair &amp; table colorways (Everyday: Black, Beige, Leaf Print · Pro: Forest Green, Black, Olive Green, Sand Beige · Table: 5-angle Sand Khaki) and studio photos into your database without touching prices, names, or existing stock.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={syncOfficialPhotos}
+            className="glare-btn shrink-0 rounded-full bg-ochre px-5 py-2.5 text-xs font-extrabold text-[#0b130f] shadow-md shadow-ochre/20 hover:bg-ochre-hover disabled:opacity-60"
+          >
+            {busy ? "Syncing…" : "Sync Official Photos & Colorways"}
+          </button>
+        </div>
+      )}
 
       {message && (
         <div

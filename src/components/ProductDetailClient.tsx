@@ -9,6 +9,7 @@ import { fmt, getDictionary } from "@/i18n";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { deriveShortChairName, type CatalogMeta } from "@/lib/catalog-relations";
 import { formatMoney, getUploadThumbUrl } from "@/lib/format";
+import { getVariantGalleryPhotos } from "@/lib/official-catalog-media";
 import type { ProductWithVariants } from "@/lib/pricing";
 import { CartIcon, CheckIcon } from "./CartIcon";
 import { useCart } from "./CartProvider";
@@ -30,6 +31,7 @@ export function ProductDetailClient({
   catalogMeta,
   upsellBundle,
   organizerBundle,
+  initialVariantId,
 }: {
   product: ProductWithVariants;
   locale: Locale;
@@ -37,13 +39,17 @@ export function ProductDetailClient({
   catalogMeta: CatalogMeta;
   upsellBundle?: UpsellBundleSummary | null;
   organizerBundle?: UpsellBundleSummary | null;
+  initialVariantId?: number | null;
 }) {
   const dict = getDictionary(locale);
   const router = useRouter();
   const { items, addProduct, closeDrawer } = useCart();
 
   const activeVariants = product.variants.filter((v) => v.active);
-  const defaultVariant = activeVariants.find((v) => v.stock > 0) ?? activeVariants[0];
+  const requestedVariant = initialVariantId
+    ? activeVariants.find((v) => v.id === initialVariantId)
+    : undefined;
+  const defaultVariant = requestedVariant ?? activeVariants.find((v) => v.stock > 0) ?? activeVariants[0];
   const [selectedId, setSelectedId] = useState<number>(defaultVariant?.id ?? 0);
   const [qty, setQty] = useState(1);
   const [justAdded, setJustAdded] = useState(false);
@@ -70,13 +76,8 @@ export function ProductDetailClient({
   const arrow = locale === "ar" ? "←" : "→";
   const hasAnyGiftFeature = settings.freeGameEnabled || settings.trunkOrganizerEnabled;
 
-  // Build deduplicated multi-photo gallery slides for the currently selected variant
-  const galleryPhotos: string[] = [];
-  for (const candidate of [selected?.imageUrl, product.imageUrl, ...(product.galleryUrls ?? [])]) {
-    if (candidate && !galleryPhotos.includes(candidate)) {
-      galleryPhotos.push(candidate);
-    }
-  }
+  // Build color-isolated multi-photo gallery slides strictly for the currently selected colorway
+  const galleryPhotos = getVariantGalleryPhotos(product, selected);
 
   const safeSlideIndex = Math.min(activeSlide, Math.max(0, galleryPhotos.length - 1));
   const currentPhotoUrl = galleryPhotos[safeSlideIndex] ?? null;
@@ -200,6 +201,15 @@ export function ProductDetailClient({
                 className="h-full w-full"
               />
 
+              {/* Photo counter badge when multiple colorway angles exist */}
+              {galleryPhotos.length > 1 && (
+                <span className="pointer-events-none absolute top-3 start-3 z-20 inline-flex items-center rounded-full bg-black/60 backdrop-blur-md border border-white/15 px-3 py-1 text-[11px] font-bold text-white">
+                  <span dir="ltr">
+                    {safeSlideIndex + 1} / {galleryPhotos.length}
+                  </span>
+                </span>
+              )}
+
               {/* Zoom trigger when real photo is loaded */}
               {currentPhotoUrl && (
                 <button
@@ -249,8 +259,10 @@ export function ProductDetailClient({
                         className="inline-flex h-9 items-center justify-center px-1.5"
                       >
                         <span
-                          className={`h-2 rounded-full transition-all ${
-                            idx === safeSlideIndex ? "w-6 bg-ochre-bright" : "w-2 bg-white/60"
+                          className={`h-2 rounded-full transition-all shadow-xs ${
+                            idx === safeSlideIndex
+                              ? "w-6 bg-ochre-bright ring-1 ring-black/20"
+                              : "w-2 bg-black/30 ring-1 ring-white/55"
                           }`}
                         />
                       </button>
@@ -319,7 +331,7 @@ export function ProductDetailClient({
                         colorHex={v.colorHex}
                         accentHex={v.accentHex}
                         pattern={v.pattern}
-                        imageUrl={v.imageUrl ?? product.imageUrl}
+                        imageUrl={getVariantGalleryPhotos(product, v)[0] ?? v.imageUrl ?? product.imageUrl}
                         compact
                         className="h-full w-full"
                       />
@@ -791,7 +803,10 @@ export function ProductDetailClient({
             className="max-h-[85vh] max-w-[94vw] rounded-2xl object-contain shadow-2xl"
           />
           {galleryPhotos.length > 1 && (
-            <span className="absolute bottom-5 rounded-full bg-black/70 border border-white/15 px-3.5 py-1 text-xs font-bold text-white">
+            <span
+              dir="ltr"
+              className="absolute bottom-5 rounded-full bg-black/70 border border-white/15 px-3.5 py-1 text-xs font-bold text-white"
+            >
               {safeSlideIndex + 1} / {galleryPhotos.length}
             </span>
           )}

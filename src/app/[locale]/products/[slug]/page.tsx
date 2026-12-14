@@ -67,8 +67,15 @@ export async function generateMetadata(props: {
 }
 
 export default async function ProductPage(props: PageProps<"/[locale]/products/[slug]">) {
-  const { locale, slug } = await props.params;
+  const [{ locale, slug }, searchParams] = await Promise.all([props.params, props.searchParams]);
   if (!isLocale(locale)) notFound();
+
+  const rawVariant = Array.isArray(searchParams.variant)
+    ? searchParams.variant[0]
+    : searchParams.variant;
+  const parsedVariant = rawVariant ? Number(rawVariant) : NaN;
+  const initialVariantId =
+    Number.isInteger(parsedVariant) && parsedVariant > 0 ? parsedVariant : null;
 
   const [product, allProducts, settings, activeBundles] = await Promise.all([
     getProductBySlug(slug, { activeOnly: true }),
@@ -166,6 +173,7 @@ export default async function ProductPage(props: PageProps<"/[locale]/products/[
         catalogMeta={catalogMeta}
         upsellBundle={upsellBundle}
         organizerBundle={organizerBundle}
+        initialVariantId={initialVariantId}
       />
     </div>
   );

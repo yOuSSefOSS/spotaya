@@ -914,27 +914,6 @@ export function SettingsManager({
                 />
               </label>
               <label className="flex flex-col gap-1.5 text-xs font-bold text-ink">
-                <span>Hero Subtitle (EN)</span>
-                <textarea
-                  rows={2}
-                  value={form.heroSubtitleEn}
-                  onChange={(e) => setForm({ ...form, heroSubtitleEn: e.target.value })}
-                  placeholder="Default seasonal description"
-                  className={FIELD_CLS}
-                />
-              </label>
-              <label className="flex flex-col gap-1.5 text-xs font-bold text-ink">
-                <span>Hero Subtitle (AR)</span>
-                <textarea
-                  rows={2}
-                  dir="rtl"
-                  value={form.heroSubtitleAr}
-                  onChange={(e) => setForm({ ...form, heroSubtitleAr: e.target.value })}
-                  placeholder="الوصف الافتراضي حسب الموسم"
-                  className={FIELD_CLS}
-                />
-              </label>
-              <label className="flex flex-col gap-1.5 text-xs font-bold text-ink">
                 <span>Primary Hero Button Text (EN)</span>
                 <input
                   value={form.heroCtaEn}
@@ -966,12 +945,6 @@ export function SettingsManager({
                 description="Live scrolling strip under the hero highlighting offers and delivery coverage."
                 checked={form.showMarqueeTicker}
                 onChange={(v) => setForm({ ...form, showMarqueeTicker: v })}
-              />
-              <ToggleCard
-                title="How It Works (4-Step Grid)"
-                description="Park · Pop the trunk · Unfold · Hang out bento steps."
-                checked={form.showHowItWorks}
-                onChange={(v) => setForm({ ...form, showHowItWorks: v })}
               />
               <ToggleCard
                 title="Chair Tier Comparison Links"

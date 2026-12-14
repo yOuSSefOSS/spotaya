@@ -8,6 +8,7 @@ import { fmt, getDictionary } from "@/i18n";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { deriveShortChairName } from "@/lib/catalog-relations";
 import { formatMoney } from "@/lib/format";
+import { getVariantGalleryPhotos } from "@/lib/official-catalog-media";
 import type { ProductWithVariants } from "@/lib/pricing";
 import { CartIcon, CheckIcon } from "./CartIcon";
 import { useCart } from "./CartProvider";
@@ -19,11 +20,13 @@ export function ProductCard({
   locale,
   showPlaceholderNote = true,
   lowStockThreshold = 5,
+  preferredColorName,
 }: {
   product: ProductWithVariants;
   locale: Locale;
   showPlaceholderNote?: boolean;
   lowStockThreshold?: number;
+  preferredColorName?: string;
 }) {
   const dict = getDictionary(locale);
   const router = useRouter();
@@ -31,7 +34,19 @@ export function ProductCard({
 
   const activeVariants = product.variants.filter((v) => v.active);
   const firstInStock = activeVariants.find((v) => v.stock > 0) ?? activeVariants[0];
-  const [selectedId, setSelectedId] = useState<number>(firstInStock?.id ?? 0);
+  const preferredVariant = preferredColorName
+    ? activeVariants.find((v) => v.name === preferredColorName)
+    : undefined;
+  const [selectedId, setSelectedId] = useState<number>(
+    (preferredVariant ?? firstInStock)?.id ?? 0,
+  );
+  const [lastPreferred, setLastPreferred] = useState<string | undefined>(preferredColorName);
+  if (preferredColorName !== lastPreferred) {
+    setLastPreferred(preferredColorName);
+    if (preferredVariant && preferredVariant.id !== selectedId) {
+      setSelectedId(preferredVariant.id);
+    }
+  }
   const [justAdded, setJustAdded] = useState(false);
   const addedTimerRef = useRef<number | null>(null);
 
@@ -44,6 +59,11 @@ export function ProductCard({
   const selected = activeVariants.find((v) => v.id === selectedId) ?? firstInStock;
   const inStock = Boolean(selected && selected.stock > 0);
   const tagline = locale === "ar" ? product.taglineAr : product.taglineEn;
+  const variantGallery = getVariantGalleryPhotos(product, selected);
+  const displayImageUrl = variantGallery[0] ?? selected?.imageUrl ?? product.imageUrl;
+  const productHref = selected
+    ? `/${locale}/products/${product.slug}?variant=${selected.id}`
+    : `/${locale}/products/${product.slug}`;
 
   const isWinterOnly = product.seasons.length === 1 && product.seasons[0] === "winter";
   const isSummerOnly = product.seasons.length === 1 && product.seasons[0] === "summer";
@@ -88,19 +108,19 @@ export function ProductCard({
       className="group overflow-hidden rounded-3xl h-full"
     >
       <Link
-        href={`/${locale}/products/${product.slug}`}
+        href={productHref}
         className="relative block aspect-[4/3] overflow-hidden"
       >
         <ProductVisual
           slug={product.slug}
-          name={product.name}
+          name={selected ? `${product.name} - ${selected.name}` : product.name}
           category={product.category}
           tier={product.tier}
           gameType={product.gameType}
           colorHex={selected?.colorHex}
           accentHex={selected?.accentHex}
           pattern={selected?.pattern}
-          imageUrl={selected?.imageUrl ?? product.imageUrl}
+          imageUrl={displayImageUrl}
           placeholderLabel={showPlaceholderNote ? dict.common.placeholderNote : undefined}
           className="h-full w-full"
         />
@@ -109,6 +129,20 @@ export function ProductCard({
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/15 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"
         />
+
+        {/* Multi-photo indicator badge when selected colorway has multiple studio angles */}
+        {variantGallery.length > 1 && (
+          <span
+            aria-label={locale === "ar" ? `${variantGallery.length} صور` : `${variantGallery.length} photos`}
+            className="pointer-events-none absolute bottom-2.5 end-2.5 z-20 inline-flex items-center gap-1 rounded-full bg-black/60 backdrop-blur-md border border-white/15 px-2.5 py-0.5 text-[10.5px] font-bold text-white shadow-xs"
+          >
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+              <rect x="3" y="5" width="14" height="14" rx="2.5" />
+              <path d="M17 9h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-2" />
+            </svg>
+            <span>{variantGallery.length}</span>
+          </span>
+        )}
 
         {/* Top badges */}
         <div className="absolute top-3 start-3 z-20 flex flex-wrap gap-1.5">
@@ -146,7 +180,7 @@ export function ProductCard({
       <div className="flex flex-1 flex-col p-4 sm:p-5 @container">
         <div className="flex items-start justify-between gap-2 min-h-[2.5rem]">
           <Link
-            href={`/${locale}/products/${product.slug}`}
+            href={productHref}
             className="text-base font-bold text-ink group-hover:text-pine-text transition-colors"
           >
             <span dir="ltr" className="inline-block">

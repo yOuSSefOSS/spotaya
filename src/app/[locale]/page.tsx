@@ -26,6 +26,7 @@ import {
   summarizeBundleIncludedProducts,
 } from "@/lib/catalog-relations";
 import { formatMoney } from "@/lib/format";
+import { OFFICIAL_HERO_IMAGES } from "@/lib/official-catalog-media";
 import { getSiteUrl } from "@/lib/site";
 
 export async function generateMetadata(props: {
@@ -44,25 +45,39 @@ export async function generateMetadata(props: {
   };
 }
 
-const STEP_ICONS = [
-  <svg key="park" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Z" />
-    <circle cx="12" cy="10" r="2.5" />
-  </svg>,
-  <svg key="trunk" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M3 10.5 12 5l9 5.5v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8Z" />
-    <path d="M12 5v15.5M3 10.5l9 5 9-5" />
-  </svg>,
-  <svg key="unfold" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z" />
-  </svg>,
-  <svg key="hangout" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M12 2v3M7 7h10l1 10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L7 7Z" />
-    <path d="M9 22h6M10 12h4" />
-  </svg>,
-];
-
 const QUICK_CATEGORIES: Category[] = ["chairs", "tables", "blankets", "games"];
+
+function CategoryQuickIcon({ category }: { category: Category }) {
+  switch (category) {
+    case "chairs":
+      return (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M6 4h12v9H6z" />
+          <path d="M5 13h14l-1.5 7M6.5 20 5 13M8 13l8 7M16 13l-8 7" />
+        </svg>
+      );
+    case "tables":
+      return (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 8h18M5 8l2 12M19 8l-2 12M7 14h10" />
+        </svg>
+      );
+    case "blankets":
+      return (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M8 5a4 4 0 0 1 8 0l4 4-2.5 2.5L16 10v10H8V10l-1.5 1.5L4 9l4-4Z" />
+        </svg>
+      );
+    case "games":
+    default:
+      return (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="4" y="5" width="11" height="15" rx="2" />
+          <path d="M15 8h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7" />
+        </svg>
+      );
+  }
+}
 
 export default async function HomePage(props: PageProps<"/[locale]">) {
   const { locale } = await props.params;
@@ -90,9 +105,6 @@ export default async function HomePage(props: PageProps<"/[locale]">) {
     seasonCopy.eyebrow;
   const heroTitle =
     (locale === "ar" ? settings.heroTitleAr : settings.heroTitleEn)?.trim() || seasonCopy.title;
-  const heroSubtitle =
-    (locale === "ar" ? settings.heroSubtitleAr : settings.heroSubtitleEn)?.trim() ||
-    seasonCopy.body;
   const heroCta =
     (locale === "ar" ? settings.heroCtaAr : settings.heroCtaEn)?.trim() || seasonCopy.cta;
 
@@ -115,26 +127,13 @@ export default async function HomePage(props: PageProps<"/[locale]">) {
       : allBundles.filter((b) => b.featured)
   ).slice(0, 3);
 
-  const flagshipBundle =
-    featuredBundles.find((b) => b.unlocksTrunkOrganizer) ?? featuredBundles[0] ?? allBundles[0] ?? null;
-  const flagshipSeparate = flagshipBundle
-    ? computeBundleSeparateTotal(flagshipBundle, allProductsWithGifts)
-    : 0;
-  const flagshipSavings = flagshipBundle ? Math.max(0, flagshipSeparate - flagshipBundle.price) : 0;
-  const flagshipIncludes = flagshipBundle
-    ? summarizeBundleIncludedProducts(flagshipBundle, allProductsWithGifts)
-    : [];
-
-  // Live category tiles (computed relationally from active Postgres products)
+  // Clean price-free category shortcuts derived relationally from active products
   const categoryShortcuts = QUICK_CATEGORIES.map((cat) => {
     const matching = allProducts.filter((p) => p.category === cat);
     if (matching.length === 0) return null;
-    const minPrice = Math.min(...matching.map((p) => p.price));
     return {
       category: cat,
       label: dict.categories[cat],
-      count: matching.length,
-      minPrice,
       href: `/${locale}/shop?category=${cat}`,
     };
   }).filter((x): x is NonNullable<typeof x> => x !== null);
@@ -163,13 +162,6 @@ export default async function HomePage(props: PageProps<"/[locale]">) {
             })
           : dict.home.bundlesBodyNoGifts;
 
-  const heroSurfaceClass =
-    activeSeason === "summer"
-      ? "bg-gradient-to-b from-[#fdf8ed] via-[#f5f2e6] to-canvas dark:from-[#08121a] dark:via-[#0d1c19] dark:to-canvas"
-      : activeSeason === "winter"
-        ? "bg-gradient-to-b from-[#f3f6f4] via-[#eef3f1] to-canvas dark:from-[#050c12] dark:via-[#081512] dark:to-canvas"
-        : "bg-gradient-to-b from-[#f2f6f3] via-[#edf3ef] to-canvas dark:from-[#050d09] dark:via-[#091812] dark:to-canvas";
-
   const paymentPillText =
     settings.codEnabled && settings.instapayEnabled
       ? dict.footer.payments
@@ -182,11 +174,8 @@ export default async function HomePage(props: PageProps<"/[locale]">) {
       ? formatMoney(settings.freeShippingThreshold, locale)
       : null;
 
-  // Dynamic mobile scroll-spy anchors based on currently visible sections
+  // Dynamic mobile scroll-spy anchors based on currently visible shoppable sections
   const mobileSectionAnchors: HomeSectionAnchor[] = [
-    ...(settings.showHowItWorks !== false
-      ? [{ id: "how-it-works", label: dict.nav.sections.how }]
-      : []),
     ...(chairs.length > 0 ? [{ id: "chairs", label: dict.nav.sections.chairs }] : []),
     ...(featuredBundles.length > 0 ? [{ id: "bundles", label: dict.nav.sections.bundles }] : []),
     ...(fallbackPicks.length > 0 ? [{ id: "picks", label: dict.nav.sections.picks }] : []),
@@ -221,232 +210,115 @@ export default async function HomePage(props: PageProps<"/[locale]">) {
         }}
       />
 
-      {/* Focused Editorial Hero + Relational Live Quick-Shop Panel (Zero Cartoon SVG!) */}
+      {/* Full-Bleed Cinematic Photography Hero — Zero Prices, Zero Clutter, Built for Mobile */}
       <div>
-        <section className={`relative overflow-hidden ${heroSurfaceClass}`}>
-          <GlueDotsCanvas variant="hero" />
+        <section className="relative isolate overflow-hidden bg-[#050b08] min-h-[520px] sm:min-h-[580px] lg:min-h-[650px] max-h-[780px] flex flex-col justify-between md:justify-end">
+          {/* Official Squad Behind-the-Trunk Background Photo */}
+          <picture className="pointer-events-none absolute inset-0 -z-20 block h-full w-full">
+            <source media="(min-width: 768px)" srcSet={OFFICIAL_HERO_IMAGES.desktop} type="image/webp" />
+            <img
+              src={OFFICIAL_HERO_IMAGES.mobile}
+              alt={heroTitle}
+              loading="eager"
+              fetchPriority="high"
+              decoding="sync"
+              className="h-full w-full object-cover object-[50%_22%] md:object-[56%_38%]"
+            />
+          </picture>
 
+          {/* Editorial Scrims: crystal-clear open window on the squad & gear, AAA contrast behind typography */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -top-28 start-[-8%] h-80 w-80 rounded-full bg-pine-bright/15 dark:bg-pine-bright/12 blur-[100px]"
+            className="pointer-events-none absolute inset-0 -z-10 md:hidden bg-gradient-to-b from-[#050b08]/55 via-[#050b08]/10 via-[34%] to-[#050b08]/95"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -bottom-24 end-[5%] h-80 w-96 rounded-full bg-ochre/18 dark:bg-ochre/12 blur-[110px]"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[56%] -z-10 md:hidden bg-gradient-to-t from-[#050b08] via-[#050b08]/78 to-transparent"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 -z-10 hidden md:block bg-gradient-to-r rtl:bg-gradient-to-l from-[#050b08]/90 via-[#050b08]/52 via-[46%] to-[#050b08]/14"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[52%] -z-10 hidden md:block bg-gradient-to-t from-[#050b08]/92 via-[#050b08]/35 to-transparent"
           />
 
-          <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 py-7 sm:py-16 lg:py-20">
-            <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
-              {/* Left: Sharp Editorial Copy + CTAs */}
-              <div className="min-w-0 lg:col-span-7 space-y-4 sm:space-y-6">
-                <div className="inline-flex items-center gap-2.5 rounded-full border border-line-strong/80 glass-panel px-3.5 sm:px-4 py-1.5 text-[11.5px] sm:text-xs font-bold tracking-wide text-pine-text shadow-xs">
-                  <span className="relative flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-ochre opacity-75" />
-                    <span className="relative inline-flex h-2 w-2 rounded-full bg-ochre" />
-                  </span>
-                  <span className="shiny-text">{heroEyebrow}</span>
-                </div>
+          {/* Top Floating Season Eyebrow on Mobile (keeps the middle photo completely open & clean) */}
+          <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 pt-4 md:hidden">
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-black/45 backdrop-blur-md px-3.5 py-1.5 text-[11.5px] font-bold tracking-wide text-white shadow-lg">
+              <span className="relative flex h-2 w-2 shrink-0">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-ochre-bright opacity-80" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-ochre-bright" />
+              </span>
+              <span className="text-white/95">{heroEyebrow}</span>
+            </div>
+          </div>
 
-                <SplitHeadline
-                  text={heroTitle}
-                  className="text-[2rem] sm:text-5xl lg:text-[3.5rem] font-extrabold tracking-tight leading-[1.08] rtl:leading-[1.24] text-ink"
-                  highlightLast={2}
-                />
-
-                <p className="max-w-xl text-sm sm:text-lg text-ink-muted leading-relaxed">
-                  {heroSubtitle}
-                </p>
-
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <Magnetic strength={0.22}>
-                    <Link
-                      href={`/${locale}/shop`}
-                      className="glare-btn inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-ochre px-6 sm:px-7 py-3 text-sm font-extrabold text-[#0b130f] shadow-xl shadow-ochre/25 hover:bg-ochre-hover"
-                    >
-                      <span>{heroCta}</span>
-                      <span aria-hidden="true">{arrow}</span>
-                    </Link>
-                  </Magnetic>
-
-                  <Magnetic strength={0.22}>
-                    <Link
-                      href={`/${locale}/bundles`}
-                      className="glare-btn inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full border border-line-strong glass-panel px-5 sm:px-6 py-3 text-sm font-bold text-ink hover:border-pine/60 hover:text-pine-text shadow-sm"
-                    >
-                      <span>{dict.home.bundlesCta}</span>
-                    </Link>
-                  </Magnetic>
-                </div>
-
-                {/* Live micro-perk pills — strictly synced with settings */}
-                <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] font-semibold text-ink-muted">
-                  {settings.autoDiscountPercent > 0 && (
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/75 px-3 py-1 backdrop-blur-sm">
-                      <span className="h-1.5 w-1.5 rounded-full bg-ochre" />
-                      {locale === "ar"
-                        ? `خصم ${settings.autoDiscountPercent}% فوق ${formatMoney(settings.autoDiscountThreshold, locale)}`
-                        : `${settings.autoDiscountPercent}% off over ${formatMoney(settings.autoDiscountThreshold, locale)}`}
-                    </span>
-                  )}
-                  {freeShippingThresholdText && (
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/75 px-3 py-1 backdrop-blur-sm">
-                      <span className="h-1.5 w-1.5 rounded-full bg-pine-bright" />
-                      {locale === "ar"
-                        ? `شحن مجاني من ${freeShippingThresholdText}`
-                        : `Free shipping from ${freeShippingThresholdText}`}
-                    </span>
-                  )}
-                  {settings.freeGameEnabled && (
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/75 px-3 py-1 backdrop-blur-sm">
-                      <span className="h-1.5 w-1.5 rounded-full bg-pine-bright" />
-                      {dict.bundles.freeGame}
-                    </span>
-                  )}
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/75 px-3 py-1 backdrop-blur-sm">
-                    <span className="h-1.5 w-1.5 rounded-full bg-pine-bright" />
-                    {paymentPillText}
-                  </span>
-                </div>
-
-                {/* Mobile Compact Live Category Shortcuts (replaces cartoon SVG with real shoppable navigation!) */}
-                {categoryShortcuts.length > 0 && (
-                  <div className="lg:hidden grid grid-cols-2 gap-2.5 pt-2">
-                    {categoryShortcuts.map((item) => (
-                      <Link
-                        key={item.category}
-                        href={item.href}
-                        className="group flex items-center justify-between gap-2 rounded-2xl border border-line bg-surface/85 backdrop-blur-md px-3.5 py-3 shadow-xs hover:border-pine/50 active:scale-[0.98] transition-all"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-extrabold text-ink truncate group-hover:text-pine-text">
-                            {item.label}
-                          </p>
-                          <p className="text-[11px] font-semibold text-ink-muted">
-                            {fmt(dict.hero.fromPrice, {
-                              amount: formatMoney(item.minPrice, locale),
-                            })}
-                          </p>
-                        </div>
-                        <span
-                          aria-hidden="true"
-                          className="text-xs font-bold text-pine-text shrink-0"
-                        >
-                          {arrow}
-                        </span>
-                      </Link>
-                    ))}
-                  </div>
-                )}
+          {/* Primary Editorial Typography, Dual CTAs & Clean Price-Free Category Shortcuts */}
+          <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 pb-5 pt-24 md:pt-20 md:pb-12 lg:pb-14">
+            <div className="max-w-2xl space-y-4 sm:space-y-6">
+              <div className="hidden md:inline-flex items-center gap-2.5 rounded-full border border-white/20 bg-black/45 backdrop-blur-md px-4 py-1.5 text-xs font-bold tracking-wide text-white shadow-lg">
+                <span className="relative flex h-2 w-2 shrink-0">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-ochre-bright opacity-80" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-ochre-bright" />
+                </span>
+                <span className="text-white/95">{heroEyebrow}</span>
               </div>
 
-              {/* Right (Desktop): High-Utility Live Relational Kit & Category Panel */}
-              <div className="hidden lg:flex lg:col-span-5 flex-col gap-3.5">
-                {flagshipBundle && (
-                  <SpotlightCard
-                    accent="amber"
-                    className="rounded-3xl p-5 space-y-4"
+              <SplitHeadline
+                text={heroTitle}
+                onDark
+                className="text-[2rem] sm:text-5xl lg:text-[3.6rem] font-extrabold tracking-tight leading-[1.08] rtl:leading-[1.24] text-white drop-shadow-[0_4px_22px_rgba(0,0,0,0.55)]"
+                highlightLast={2}
+              />
+
+              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 pt-0.5">
+                <Magnetic strength={0.2}>
+                  <Link
+                    href={`/${locale}/shop`}
+                    className="glare-btn inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-ochre px-6 sm:px-7 py-3 text-sm font-extrabold text-[#0b130f] shadow-xl shadow-black/40 hover:bg-ochre-hover"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-ochre/15 border border-ochre/30 px-3 py-1 text-[11px] font-extrabold text-ochre-dark">
-                        <span className="h-1.5 w-1.5 rounded-full bg-ochre" />
-                        {dict.hero.featuredKit}
-                      </span>
-                      {flagshipSavings > 0 && (
-                        <span className="rounded-full bg-ochre px-2.5 py-0.5 text-[11px] font-extrabold text-[#0b130f]">
-                          {fmt(dict.common.save, {
-                            amount: formatMoney(flagshipSavings, locale),
-                          })}
-                        </span>
-                      )}
-                    </div>
+                    <span>{heroCta}</span>
+                    <span aria-hidden="true">{arrow}</span>
+                  </Link>
+                </Magnetic>
 
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 space-y-1">
-                        <h2 className="text-xl font-extrabold text-ink truncate">
-                          <span dir="ltr">{flagshipBundle.name}</span>
-                        </h2>
-                        <p className="text-xs text-ink-muted line-clamp-2 leading-relaxed">
-                          {locale === "ar" ? flagshipBundle.taglineAr : flagshipBundle.taglineEn}
-                        </p>
-                      </div>
-                      <div className="text-end shrink-0">
-                        <p className="text-xl font-extrabold text-ink">
-                          {formatMoney(flagshipBundle.price, locale)}
-                        </p>
-                        {flagshipSeparate > flagshipBundle.price && (
-                          <p className="text-xs text-ink-muted line-through">
-                            {formatMoney(flagshipSeparate, locale)}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    {flagshipIncludes.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {flagshipIncludes.map((inc) => (
-                          <span
-                            key={inc.productId}
-                            dir="ltr"
-                            className="rounded-full border border-line bg-canvas px-2.5 py-1 text-[11px] font-bold text-ink"
-                          >
-                            {inc.count}× {inc.name}
-                          </span>
-                        ))}
-                        {settings.freeGameEnabled && (
-                          <span className="rounded-full border border-pine/25 bg-pine/10 px-2.5 py-1 text-[11px] font-bold text-pine-text">
-                            + {dict.bundles.freeGame}
-                          </span>
-                        )}
-                        {flagshipBundle.unlocksTrunkOrganizer && settings.trunkOrganizerEnabled && (
-                          <span className="rounded-full border border-ochre/30 bg-ochre/15 px-2.5 py-1 text-[11px] font-bold text-ochre-dark">
-                            +{" "}
-                            {fmt(dict.bundles.freeOrganizer, {
-                              organizer: catalogMeta.organizerProductName,
-                            })}
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    <Link
-                      href={`/${locale}/bundles/${flagshipBundle.slug}`}
-                      className="glare-btn flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-pine px-5 py-2.5 text-xs font-extrabold text-white shadow-md shadow-pine/20 hover:bg-pine-dark"
-                    >
-                      <span>{dict.hero.buildKit}</span>
-                      <span aria-hidden="true">{arrow}</span>
-                    </Link>
-                  </SpotlightCard>
-                )}
-
-                {categoryShortcuts.length > 0 && (
-                  <div className="grid grid-cols-2 gap-3">
-                    {categoryShortcuts.map((item) => (
-                      <Link
-                        key={item.category}
-                        href={item.href}
-                        className="group surface-card rounded-2xl p-3.5 flex items-center justify-between gap-2 hover:border-pine/50"
-                      >
-                        <div className="min-w-0 space-y-0.5">
-                          <p className="text-sm font-extrabold text-ink group-hover:text-pine-text transition-colors truncate">
-                            {item.label}
-                          </p>
-                          <p className="text-[11px] font-semibold text-ink-muted">
-                            {fmt(dict.hero.fromPrice, {
-                              amount: formatMoney(item.minPrice, locale),
-                            })}
-                          </p>
-                        </div>
-                        <span
-                          aria-hidden="true"
-                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line bg-canvas text-xs font-bold text-pine-text group-hover:bg-pine group-hover:text-white group-hover:border-pine transition-colors"
-                        >
-                          {arrow}
-                        </span>
-                      </Link>
-                    ))}
-                  </div>
-                )}
+                <Magnetic strength={0.2}>
+                  <Link
+                    href={`/${locale}/bundles`}
+                    className="glare-btn inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full border border-white/25 bg-black/40 backdrop-blur-md px-5 sm:px-6 py-3 text-sm font-bold text-white hover:bg-black/60 hover:border-white/45 shadow-lg shadow-black/25"
+                  >
+                    <span>{dict.home.bundlesCta}</span>
+                  </Link>
+                </Magnetic>
               </div>
+
+              {/* Clean Price-Free Category Quick-Jump Pills */}
+              {categoryShortcuts.length > 0 && (
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 pt-1">
+                  {categoryShortcuts.map((item) => (
+                    <Link
+                      key={item.category}
+                      href={item.href}
+                      className="group inline-flex min-h-[44px] items-center justify-between sm:justify-start gap-2 rounded-2xl sm:rounded-full border border-white/18 bg-black/45 hover:bg-black/65 hover:border-ochre/65 backdrop-blur-md px-3.5 sm:px-4 py-2 text-xs font-bold text-white/95 shadow-md shadow-black/25 active:scale-[0.98] transition-all"
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <span className="text-ochre-bright shrink-0">
+                          <CategoryQuickIcon category={item.category} />
+                        </span>
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="text-[11px] font-bold text-white/65 group-hover:text-ochre-bright transition-colors shrink-0"
+                      >
+                        {arrow}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -474,49 +346,6 @@ export default async function HomePage(props: PageProps<"/[locale]">) {
           sections={mobileSectionAnchors}
           ariaLabel={dict.nav.menu}
         />
-      )}
-
-      {/* How a spot happens — 4-step Bento Spotlight Grid */}
-      {settings.showHowItWorks !== false && (
-        <section id="how-it-works" className="scroll-mt-32 mx-auto max-w-6xl px-4 sm:px-6">
-          <BlurReveal>
-            <div className="flex items-end justify-between gap-4 mb-6 sm:mb-8">
-              <div className="space-y-1.5">
-                <p className="text-xs font-bold uppercase tracking-[0.18em] text-pine-text">
-                  {dict.home.howEyebrow}
-                </p>
-                <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-ink">
-                  {dict.home.howTitle}
-                </h2>
-              </div>
-            </div>
-          </BlurReveal>
-
-          <div className="grid gap-3.5 sm:gap-4 grid-cols-2 lg:grid-cols-4">
-            {dict.home.steps.map((step, index) => (
-              <BlurReveal key={step.title} delay={index * 70}>
-                <SpotlightCard
-                  tilt
-                  accent={index % 2 === 1 ? "amber" : "emerald"}
-                  className="group rounded-3xl p-4 sm:p-6 h-full"
-                >
-                  <div className="flex items-center justify-between mb-3.5 sm:mb-5">
-                    <span className="inline-flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-2xl border border-line bg-canvas text-pine-text group-hover:bg-pine group-hover:text-white group-hover:border-pine group-hover:scale-105 group-hover:-rotate-3 transition-all duration-300 shadow-xs">
-                      {STEP_ICONS[index]}
-                    </span>
-                    <span className="text-2xl sm:text-3xl font-black tracking-tighter text-line-strong/80 group-hover:text-ochre/80 transition-colors select-none">
-                      0{index + 1}
-                    </span>
-                  </div>
-                  <h3 className="text-sm sm:text-base font-bold text-ink">{step.title}</h3>
-                  <p className="mt-1 sm:mt-1.5 text-xs sm:text-sm text-ink-muted leading-relaxed">
-                    {step.body}
-                  </p>
-                </SpotlightCard>
-              </BlurReveal>
-            ))}
-          </div>
-        </section>
       )}
 
       {/* Pick Your Chair — Relational Tier Comparison */}

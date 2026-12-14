@@ -239,6 +239,7 @@ export function ShopClient({
                 locale={locale}
                 showPlaceholderNote={showPlaceholderNote}
                 lowStockThreshold={lowStockThreshold}
+                preferredColorName={effectiveColor !== "all" ? effectiveColor : undefined}
               />
             </div>
           ))}

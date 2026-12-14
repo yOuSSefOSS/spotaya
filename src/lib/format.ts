@@ -118,13 +118,17 @@ export function formatZoneLabel(zone: string, locale: Locale): string {
 }
 
 const UPLOADED_WEBP_PATTERN = /(\/api\/uploads\/|\/storage\/v1\/object\/public\/[^/]+\/)(\d{13}-[a-f0-9]{12})\.webp$/;
+const OFFICIAL_PRODUCT_WEBP_PATTERN = /^\/images\/products\/[a-z0-9-]+(?<!-thumb)\.webp$/;
 
 /**
  * Derives the paired 480px `-thumb.webp` URL for images uploaded via `/api/admin/upload`
- * (both local `.data/uploads` and Supabase Storage). Returns `null` for external/arbitrary URLs.
+ * (both local `.data/uploads` and Supabase Storage) and official studio catalog assets
+ * in `/images/products/*.webp`. Returns `null` for external/arbitrary URLs.
  */
 export function getUploadThumbUrl(imageUrl: string | null | undefined): string | null {
   if (!imageUrl) return null;
-  if (!UPLOADED_WEBP_PATTERN.test(imageUrl)) return null;
+  if (!UPLOADED_WEBP_PATTERN.test(imageUrl) && !OFFICIAL_PRODUCT_WEBP_PATTERN.test(imageUrl)) {
+    return null;
+  }
   return imageUrl.replace(/\.webp$/, "-thumb.webp");
 }

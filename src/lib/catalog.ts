@@ -15,6 +15,10 @@ import {
   type StoreSettings,
 } from "@/db/schema";
 import type { Locale } from "@/i18n/config";
+import {
+  enrichBundleWithOfficialMedia,
+  enrichProductWithOfficialMedia,
+} from "./official-catalog-media";
 import type { PricingContext, ProductWithVariants } from "./pricing";
 import { DEFAULT_SETTINGS } from "./settings-defaults";
 
@@ -62,7 +66,7 @@ async function queryStoreSettings(dbArg?: DBOrTx): Promise<StoreSettings> {
 }
 
 async function queryAllProductsWithVariants(
-  opts?: { activeOnly?: boolean; includeGiftOnly?: boolean },
+  opts?: { activeOnly?: boolean; includeGiftOnly?: boolean; enrichMedia?: boolean },
   dbArg?: DBOrTx,
 ): Promise<ProductWithVariants[]> {
   const db = dbArg ?? (await getDb());
@@ -79,22 +83,26 @@ async function queryAllProductsWithVariants(
     variantsByProduct.set(v.productId, list);
   }
 
+  const shouldEnrich = opts?.enrichMedia !== false;
   return prodRows
     .filter((p) => {
       if (opts?.activeOnly && !p.active) return false;
       if (opts?.includeGiftOnly === false && p.giftOnly) return false;
       return true;
     })
-    .map((p) => ({
-      ...p,
-      galleryUrls: Array.isArray(p.galleryUrls) ? p.galleryUrls : [],
-      variants: variantsByProduct.get(p.id) ?? [],
-    }));
+    .map((p) => {
+      const assembled: ProductWithVariants = {
+        ...p,
+        galleryUrls: Array.isArray(p.galleryUrls) ? p.galleryUrls : [],
+        variants: variantsByProduct.get(p.id) ?? [],
+      };
+      return shouldEnrich ? enrichProductWithOfficialMedia(assembled) : assembled;
+    });
 }
 
 async function queryProductBySlug(
   slug: string,
-  opts?: { activeOnly?: boolean },
+  opts?: { activeOnly?: boolean; enrichMedia?: boolean },
   dbArg?: DBOrTx,
 ): Promise<ProductWithVariants | null> {
   const db = dbArg ?? (await getDb());
@@ -106,29 +114,34 @@ async function queryProductBySlug(
     .from(productVariants)
     .where(eq(productVariants.productId, prod.id))
     .orderBy(asc(productVariants.sortOrder), asc(productVariants.id));
-  return {
+  const assembled: ProductWithVariants = {
     ...prod,
     galleryUrls: Array.isArray(prod.galleryUrls) ? prod.galleryUrls : [],
     variants: opts?.activeOnly ? vars.filter((v) => v.active) : vars,
   };
+  return opts?.enrichMedia !== false ? enrichProductWithOfficialMedia(assembled) : assembled;
 }
 
-async function queryBundles(opts?: { activeOnly?: boolean }, dbArg?: DBOrTx): Promise<Bundle[]> {
+async function queryBundles(
+  opts?: { activeOnly?: boolean; enrichMedia?: boolean },
+  dbArg?: DBOrTx,
+): Promise<Bundle[]> {
   const db = dbArg ?? (await getDb());
   const rows = await db.select().from(bundles).orderBy(asc(bundles.sortOrder), asc(bundles.id));
-  return opts?.activeOnly ? rows.filter((b) => b.active) : rows;
+  const filtered = opts?.activeOnly ? rows.filter((b) => b.active) : rows;
+  return opts?.enrichMedia !== false ? filtered.map(enrichBundleWithOfficialMedia) : filtered;
 }
 
 async function queryBundleBySlug(
   slug: string,
-  opts?: { activeOnly?: boolean },
+  opts?: { activeOnly?: boolean; enrichMedia?: boolean },
   dbArg?: DBOrTx,
 ): Promise<Bundle | null> {
   const db = dbArg ?? (await getDb());
   const [row] = await db.select().from(bundles).where(eq(bundles.slug, slug)).limit(1);
   if (!row) return null;
   if (opts?.activeOnly && !row.active) return null;
-  return row;
+  return opts?.enrichMedia !== false ? enrichBundleWithOfficialMedia(row) : row;
 }
 
 async function queryGovernorates(opts?: { activeOnly?: boolean }, dbArg?: DBOrTx): Promise<Governorate[]> {
@@ -234,36 +247,39 @@ export async function getStoreSettings(dbArg?: DBOrTx, opts?: { fresh?: boolean 
 }
 
 export async function getAllProductsWithVariants(
-  opts?: { activeOnly?: boolean; includeGiftOnly?: boolean; fresh?: boolean },
+  opts?: { activeOnly?: boolean; includeGiftOnly?: boolean; fresh?: boolean; enrichMedia?: boolean },
   dbArg?: DBOrTx,
 ): Promise<ProductWithVariants[]> {
   const activeOnly = Boolean(opts?.activeOnly);
   const includeGiftOnly = opts?.includeGiftOnly !== false;
-  if (dbArg || opts?.fresh) {
-    return queryAllProductsWithVariants({ activeOnly, includeGiftOnly }, dbArg);
+  const enrichMedia = opts?.enrichMedia !== false;
+  if (dbArg || opts?.fresh || !enrichMedia) {
+    return queryAllProductsWithVariants({ activeOnly, includeGiftOnly, enrichMedia }, dbArg);
   }
   return getProductsDeduped(activeOnly, includeGiftOnly);
 }
 
 export async function getProductBySlug(
   slug: string,
-  opts?: { activeOnly?: boolean; fresh?: boolean },
+  opts?: { activeOnly?: boolean; fresh?: boolean; enrichMedia?: boolean },
   dbArg?: DBOrTx,
 ): Promise<ProductWithVariants | null> {
   const activeOnly = Boolean(opts?.activeOnly);
-  if (dbArg || opts?.fresh) {
-    return queryProductBySlug(slug, { activeOnly }, dbArg);
+  const enrichMedia = opts?.enrichMedia !== false;
+  if (dbArg || opts?.fresh || !enrichMedia) {
+    return queryProductBySlug(slug, { activeOnly, enrichMedia }, dbArg);
   }
   return getProductBySlugDeduped(slug, activeOnly);
 }
 
 export async function getBundles(
-  opts?: { activeOnly?: boolean; fresh?: boolean },
+  opts?: { activeOnly?: boolean; fresh?: boolean; enrichMedia?: boolean },
   dbArg?: DBOrTx,
 ): Promise<Bundle[]> {
   const activeOnly = Boolean(opts?.activeOnly);
-  if (dbArg || opts?.fresh) {
-    return queryBundles({ activeOnly }, dbArg);
+  const enrichMedia = opts?.enrichMedia !== false;
+  if (dbArg || opts?.fresh || !enrichMedia) {
+    return queryBundles({ activeOnly, enrichMedia }, dbArg);
   }
   return getBundlesDeduped(activeOnly);
 }

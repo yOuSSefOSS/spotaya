@@ -17,10 +17,13 @@ import {
  */
 
 const COLORS = {
-  beige: { name: "Beige", colorHex: "#D9C8A9", accentHex: null, pattern: "solid" as const },
+  black: { name: "Black", colorHex: "#1A1D20", accentHex: null, pattern: "solid" as const },
+  beige: { name: "Beige", colorHex: "#E5DDD0", accentHex: null, pattern: "solid" as const },
+  sandBeige: { name: "Sand Beige", colorHex: "#C0A982", accentHex: null, pattern: "solid" as const },
   navy: { name: "Navy", colorHex: "#22304A", accentHex: null, pattern: "solid" as const },
-  forest: { name: "Forest Green", colorHex: "#2E4B36", accentHex: null, pattern: "solid" as const },
-  leaf: { name: "Leaf Print", colorHex: "#E6DCC4", accentHex: "#3F6B45", pattern: "leaf" as const },
+  forest: { name: "Forest Green", colorHex: "#1E513B", accentHex: null, pattern: "solid" as const },
+  olive: { name: "Olive Green", colorHex: "#7A8152", accentHex: null, pattern: "solid" as const },
+  leaf: { name: "Leaf Print", colorHex: "#1A2633", accentHex: "#3E6F49", pattern: "leaf" as const },
 };
 
 const spec = (labelEn: string, labelAr: string, valueEn: string, valueAr = valueEn): SpecRow => ({
@@ -37,6 +40,7 @@ type SeedProduct = Omit<typeof products.$inferInsert, "id"> & {
     accentHex: string | null;
     pattern: "solid" | "leaf";
     stock: number;
+    imageUrl?: string | null;
   }>;
 };
 
@@ -62,13 +66,14 @@ const SEED_PRODUCTS: SeedProduct[] = [
       spec("Carry bag", "شنطة شيل", "Yes", "موجودة"),
     ],
     seasons: ["core", "winter", "summer"],
+    imageUrl: "/images/products/everyday-black-1.webp",
     returnable: true,
     featured: true,
     sortOrder: 1,
     variants: [
-      { ...COLORS.beige, stock: 40 },
-      { ...COLORS.navy, stock: 40 },
-      { ...COLORS.forest, stock: 40 },
+      { ...COLORS.black, stock: 40, imageUrl: "/images/products/everyday-black-1.webp" },
+      { ...COLORS.beige, stock: 40, imageUrl: "/images/products/everyday-beige-1.webp" },
+      { ...COLORS.leaf, stock: 35, imageUrl: "/images/products/everyday-leaf-1.webp" },
     ],
   },
   {
@@ -93,13 +98,15 @@ const SEED_PRODUCTS: SeedProduct[] = [
       spec("Carry bag", "شنطة شيل", "Yes", "موجودة"),
     ],
     seasons: ["core", "winter", "summer"],
+    imageUrl: "/images/products/pro-forest-green-1.webp",
     returnable: true,
     featured: true,
     sortOrder: 2,
     variants: [
-      { ...COLORS.navy, stock: 25 },
-      { ...COLORS.forest, stock: 25 },
-      { ...COLORS.leaf, stock: 25 },
+      { ...COLORS.forest, stock: 25, imageUrl: "/images/products/pro-forest-green-1.webp" },
+      { ...COLORS.black, stock: 25, imageUrl: "/images/products/pro-black-1.webp" },
+      { ...COLORS.olive, stock: 25, imageUrl: "/images/products/pro-olive-green-1.webp" },
+      { ...COLORS.sandBeige, stock: 25, imageUrl: "/images/products/pro-sand-beige-1.webp" },
     ],
   },
   {
@@ -117,10 +124,27 @@ const SEED_PRODUCTS: SeedProduct[] = [
       spec("Material", "الخامة", "Aluminium", "ألومنيوم خفيف"),
     ],
     seasons: ["core", "winter", "summer"],
+    imageUrl: "/images/products/table-sand-1.webp",
+    galleryUrls: [
+      "/images/products/table-sand-1.webp",
+      "/images/products/table-sand-2.webp",
+      "/images/products/table-sand-3.webp",
+      "/images/products/table-sand-4.webp",
+      "/images/products/table-sand-5.webp",
+    ],
     returnable: true,
     featured: true,
     sortOrder: 3,
-    variants: [{ name: "Standard", colorHex: "#BFA27A", accentHex: null, pattern: "solid", stock: 30 }],
+    variants: [
+      {
+        name: "Sand Khaki",
+        colorHex: "#A89B7A",
+        accentHex: null,
+        pattern: "solid",
+        stock: 30,
+        imageUrl: "/images/products/table-sand-1.webp",
+      },
+    ],
   },
   {
     slug: "oversized-hoodie-blanket",
@@ -290,6 +314,7 @@ export async function seed(db: DB): Promise<void> {
           accentHex: v.accentHex,
           pattern: v.pattern,
           stock: v.stock,
+          imageUrl: v.imageUrl ?? null,
           sku: `${p.slug.toUpperCase().slice(0, 12)}-${v.name.toUpperCase().replace(/\s+/g, "")}`,
           sortOrder: i,
         })),
@@ -329,6 +354,7 @@ export async function seed(db: DB): Promise<void> {
         slots: [...chairSlots("everyday-trunk-chair"), tableSlot],
         unlocksTrunkOrganizer: true,
         seasons: ["core", "winter", "summer"],
+        imageUrl: "/images/products/bundle-squad-classic.webp",
         featured: true,
         sortOrder: 1,
       },
@@ -345,6 +371,7 @@ export async function seed(db: DB): Promise<void> {
         slots: [...chairSlots("pro-trunk-chair"), tableSlot],
         unlocksTrunkOrganizer: true,
         seasons: ["core", "winter", "summer"],
+        imageUrl: "/images/products/bundle-squad-pro.webp",
         featured: true,
         sortOrder: 2,
       },

@@ -67,10 +67,12 @@ export function SplitHeadline({
   text,
   className = "",
   highlightLast = 2,
+  onDark = false,
 }: {
   text: string;
   className?: string;
   highlightLast?: number;
+  onDark?: boolean;
 }) {
   const words = text.trim().split(/\s+/);
   const highlightStart = Math.max(0, words.length - highlightLast);
@@ -84,7 +86,9 @@ export function SplitHeadline({
             <span
               className={`word-rise ${
                 isHighlighted
-                  ? "bg-gradient-to-r from-[#074A27] via-[#0B6636] to-[#B46204] bg-clip-text text-transparent dark:from-ochre-bright dark:via-[#FFD86F] dark:to-pine-bright"
+                  ? onDark
+                    ? "bg-gradient-to-r from-ochre-bright via-[#FFE28A] to-[#6EE7B7] bg-clip-text text-transparent"
+                    : "bg-gradient-to-r from-[#074A27] via-[#0B6636] to-[#B46204] bg-clip-text text-transparent dark:from-ochre-bright dark:via-[#FFD86F] dark:to-pine-bright"
                   : ""
               }`}
               style={{ animationDelay: `${idx * 60}ms` }}

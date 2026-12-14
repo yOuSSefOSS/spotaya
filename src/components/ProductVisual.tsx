@@ -115,14 +115,18 @@ export function ProductVisual({
     const thumbUrl = getUploadThumbUrl(imageUrl);
     return (
       <div className={`relative overflow-hidden studio-stage ${className}`}>
-        {/* Dynamic admin-uploaded (/api/uploads/*), Supabase Storage, or external product photo URLs */}
+        {/* Dynamic admin-uploaded (/api/uploads/*), Supabase Storage, or official studio product photos */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={compact && thumbUrl ? thumbUrl : imageUrl}
           srcSet={thumbUrl ? `${thumbUrl} 480w, ${imageUrl} 1400w` : undefined}
           sizes={compact ? "96px" : "(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"}
           alt={name}
-          className="h-full w-full object-cover"
+          className={`h-full w-full object-cover ${
+            compact
+              ? ""
+              : "transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
+          }`}
           loading="lazy"
           decoding="async"
         />
