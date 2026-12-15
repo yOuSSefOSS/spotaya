@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { Locale } from "@/i18n/config";
-import { fmt, getDictionary } from "@/i18n";
+import { getDictionary } from "@/i18n";
 import { trackAnalyticsEvent } from "@/lib/analytics";
 import { deriveShortChairName } from "@/lib/catalog-relations";
 import { formatMoney } from "@/lib/format";
@@ -19,7 +19,6 @@ export function ProductCard({
   product,
   locale,
   showPlaceholderNote = true,
-  lowStockThreshold = 5,
   preferredColorName,
 }: {
   product: ProductWithVariants;
@@ -122,7 +121,7 @@ export function ProductCard({
           pattern={selected?.pattern}
           imageUrl={displayImageUrl}
           placeholderLabel={showPlaceholderNote ? dict.common.placeholderNote : undefined}
-          className="h-full w-full"
+          className={`h-full w-full transition-all duration-300 ${!inStock ? "grayscale opacity-75" : ""}`}
         />
 
         <div
@@ -168,10 +167,9 @@ export function ProductCard({
               {dict.nav.summer}
             </span>
           )}
-          {selected && lowStockThreshold > 0 && selected.stock > 0 && selected.stock <= lowStockThreshold && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-ochre px-2.5 py-1 text-[11px] font-bold text-[#0b130f] shadow-sm">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#0b130f] animate-pulse" />
-              {fmt(dict.common.lowStock, { n: selected.stock })}
+          {!inStock && (
+            <span className="rounded-full bg-neutral-700/90 backdrop-blur-md border border-white/15 px-3 py-1 text-[11px] font-bold text-white shadow-sm">
+              {dict.common.soldOut}
             </span>
           )}
         </div>
@@ -213,7 +211,8 @@ export function ProductCard({
                   accentHex={variant.accentHex}
                   pattern={variant.pattern}
                   selected={selected?.id === variant.id}
-                  disabled={variant.stock <= 0}
+                  outOfStock={variant.stock <= 0}
+                  outOfStockLabel={dict.common.soldOut}
                   onClick={() => {
                     setSelectedId(variant.id);
                     setJustAdded(false);
@@ -223,9 +222,21 @@ export function ProductCard({
               ))}
             </div>
             {selected && (
-              <span className="text-[11px] font-semibold text-ink-muted truncate" dir="ltr">
-                {selected.name}
-              </span>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className={`text-[11px] font-semibold truncate ${
+                    !inStock ? "text-ink-muted/70 line-through" : "text-ink-muted"
+                  }`}
+                  dir="ltr"
+                >
+                  {selected.name}
+                </span>
+                {!inStock && (
+                  <span className="shrink-0 rounded-full bg-neutral-500/20 px-2 py-0.5 text-[10px] font-bold text-ink-muted">
+                    {dict.common.soldOut}
+                  </span>
+                )}
+              </div>
             )}
           </div>
         )}

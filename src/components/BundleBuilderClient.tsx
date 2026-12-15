@@ -406,27 +406,52 @@ export function BundleBuilderClient({
                 </button>
                 <div className="flex items-center gap-0.5">
                   {primaryMultiSlotProduct.variants
-                    .filter((v) => v.active && v.stock > 0)
-                    .map((v) => (
-                      <button
-                        key={v.id}
-                        type="button"
-                        onClick={() => applyAllSameColor(v.id)}
-                        title={`${dict.bundles.sameColorPreset}: ${v.name}`}
-                        aria-label={`${dict.bundles.sameColorPreset}: ${v.name}`}
-                        className="inline-flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ochre"
-                      >
-                        <span
-                          className="h-7 w-7 rounded-full ring-1 ring-black/20 dark:ring-white/25 hover:scale-110 active:scale-95 transition-transform"
-                          style={{
-                            background:
-                              v.pattern === "leaf"
-                                ? `conic-gradient(from 40deg, ${v.colorHex} 0 25%, ${v.accentHex || "#2F5A3B"} 25% 55%, #F59E0B 55% 78%, #9E4B32 78% 100%)`
-                                : v.colorHex,
+                    .filter((v) => v.active)
+                    .map((v) => {
+                      const isOos = v.stock <= 0;
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          disabled={isOos}
+                          onClick={() => {
+                            if (!isOos) applyAllSameColor(v.id);
                           }}
-                        />
-                      </button>
-                    ))}
+                          title={
+                            isOos
+                              ? `${v.name} — ${dict.common.soldOut}`
+                              : `${dict.bundles.sameColorPreset}: ${v.name}`
+                          }
+                          aria-label={
+                            isOos
+                              ? `${v.name} — ${dict.common.soldOut}`
+                              : `${dict.bundles.sameColorPreset}: ${v.name}`
+                          }
+                          className={`inline-flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ochre ${
+                            isOos ? "cursor-not-allowed" : ""
+                          }`}
+                        >
+                          <span
+                            className={`relative h-7 w-7 rounded-full ring-1 ring-black/20 dark:ring-white/25 transition-transform ${
+                              isOos ? "grayscale opacity-60" : "hover:scale-110 active:scale-95"
+                            }`}
+                            style={{
+                              background: isOos
+                                ? "#8E959C"
+                                : v.pattern === "leaf"
+                                  ? `conic-gradient(from 40deg, ${v.colorHex} 0 25%, ${v.accentHex || "#2F5A3B"} 25% 55%, #F59E0B 55% 78%, #9E4B32 78% 100%)`
+                                  : v.colorHex,
+                            }}
+                          >
+                            {isOos && (
+                              <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                                <span className="h-[1.5px] w-full -rotate-45 bg-white/85 dark:bg-black/75" />
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })}
                 </div>
               </div>
             )}
@@ -518,7 +543,8 @@ export function BundleBuilderClient({
                         const isThisSlot = currentPick?.variantId === variant.id;
                         const usedElsewhere =
                           (selectedCounts.get(variant.id) ?? 0) - (isThisSlot ? 1 : 0);
-                        const disabled = variant.stock - usedElsewhere * bundleQty < bundleQty;
+                        const isOos = variant.stock <= 0;
+                        const disabled = isOos || variant.stock - usedElsewhere * bundleQty < bundleQty;
 
                         return (
                           <button
@@ -535,20 +561,36 @@ export function BundleBuilderClient({
                               isThisSlot
                                 ? "border-ochre bg-ochre/15 text-ink ring-1 ring-ochre shadow-xs"
                                 : disabled
-                                  ? "border-line opacity-40 cursor-not-allowed text-ink-muted hover:translate-y-0"
+                                  ? "border-line bg-canvas/40 opacity-60 cursor-not-allowed text-ink-muted hover:translate-y-0"
                                   : "border-line bg-canvas/70 text-ink hover:border-pine/50"
                             }`}
                           >
                             <span
-                              className="h-5 w-5 rounded-full ring-1 ring-black/20 dark:ring-white/25 shrink-0"
+                              className={`relative h-5 w-5 rounded-full ring-1 ring-black/20 dark:ring-white/25 shrink-0 ${
+                                disabled ? "grayscale" : ""
+                              }`}
                               style={{
-                                background:
-                                  variant.pattern === "leaf"
+                                background: disabled
+                                  ? "#8E959C"
+                                  : variant.pattern === "leaf"
                                     ? `conic-gradient(from 40deg, ${variant.colorHex} 0 25%, ${variant.accentHex || "#2F5A3B"} 25% 55%, #F59E0B 55% 78%, #9E4B32 78% 100%)`
                                     : variant.colorHex,
                               }}
-                            />
-                            <span dir="ltr">{variant.name}</span>
+                            >
+                              {disabled && (
+                                <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                                  <span className="h-[1.5px] w-full -rotate-45 bg-white/85 dark:bg-black/75" />
+                                </span>
+                              )}
+                            </span>
+                            <span dir="ltr" className={isOos ? "line-through" : ""}>
+                              {variant.name}
+                            </span>
+                            {isOos && (
+                              <span className="text-[10px] font-semibold text-ink-muted">
+                                · {dict.common.soldOut}
+                              </span>
+                            )}
                           </button>
                         );
                       })}

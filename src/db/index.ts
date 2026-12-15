@@ -60,9 +60,10 @@ async function createDb(): Promise<DB> {
   if (url) {
     const { default: postgres } = await import("postgres");
     const isLocal = url.includes("localhost") || url.includes("127.0.0.1");
-    // Disable both prepared statements AND wire-protocol pipelining (`max_pipeline: 0`):
-    // Supabase's transaction pooler (Supavisor on port 6543) multiplexes sockets across backends,
-    // so pipelined Simple Queries can hang or return mismatched/empty rows under concurrent load.
+    // Disable prepared statements (`prepare: false`) for Supabase's transaction pooler (Supavisor on port 6543).
+    // Do NOT set `max_pipeline: 0` (or `1`): in postgres.js `connection.js`, `sent.length < max_pipeline`
+    // short-circuits before `q.options.onexecute(connection)`, which `sql.begin()` relies on to reserve
+    // the connection—causing every `db.transaction()` to crash with `Cannot set properties of undefined (setting 'onclose')`.
     const baseOptions = {
       prepare: false,
       fetch_types: false,
@@ -74,7 +75,6 @@ async function createDb(): Promise<DB> {
     const client = postgres(url, {
       ...baseOptions,
       max: Number(process.env.DATABASE_POOL_MAX ?? 5),
-      ...({ max_pipeline: 0 } as Record<string, unknown>),
     });
     // Zero-downtime idempotent column guard for live Supabase deployments before manual `db:setup`.
     // Runs only a tiny read when already present; uses the direct (non-pooling) URL if DDL is needed.
@@ -94,7 +94,6 @@ async function createDb(): Promise<DB> {
             : postgres(directUrl, {
                 ...baseOptions,
                 max: 1,
-                ...({ max_pipeline: 0 } as Record<string, unknown>),
               });
         try {
           await ddlClient`

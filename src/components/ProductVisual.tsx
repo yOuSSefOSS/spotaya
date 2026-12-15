@@ -501,6 +501,8 @@ export function ColorSwatch({
   pattern,
   selected,
   disabled,
+  outOfStock,
+  outOfStockLabel = "Out of stock",
   onClick,
   size = "md",
 }: {
@@ -510,39 +512,46 @@ export function ColorSwatch({
   pattern: Pattern;
   selected?: boolean;
   disabled?: boolean;
+  outOfStock?: boolean;
+  outOfStockLabel?: string;
   onClick?: () => void;
   size?: "sm" | "md";
 }) {
+  const isOos = Boolean(outOfStock || disabled);
   const visualDim = size === "sm" ? "h-6 w-6" : "h-8 w-8";
   const hitDim = size === "sm" ? "h-11 w-11 -mx-1" : "h-11 w-11 -m-1.5";
-  const background =
+  const normalBg =
     pattern === "leaf"
       ? `conic-gradient(from 40deg, ${colorHex} 0 25%, ${accentHex || "#2F5A3B"} 25% 55%, #F59E0B 55% 78%, #9E4B32 78% 100%)`
       : colorHex;
+  const background = isOos ? "#8E959C" : normalBg;
+  const label = isOos ? `${name} — ${outOfStockLabel}` : name;
 
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
-      title={name}
-      aria-label={name}
+      title={label}
+      aria-label={label}
       aria-pressed={selected}
       className={`group/swatch relative inline-flex ${hitDim} items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ochre ${
-        disabled ? "cursor-not-allowed" : ""
+        disabled ? "cursor-not-allowed" : "cursor-pointer"
       }`}
     >
       <span
         className={`relative ${visualDim} rounded-full transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           selected
-            ? "ring-2 ring-ochre ring-offset-2 ring-offset-surface scale-110 shadow-md"
+            ? isOos
+              ? "ring-2 ring-neutral-400 ring-offset-2 ring-offset-surface scale-105"
+              : "ring-2 ring-ochre ring-offset-2 ring-offset-surface scale-110 shadow-md"
             : "ring-1 ring-black/20 dark:ring-white/25 group-hover/swatch:scale-110 group-active/swatch:scale-95"
-        } ${disabled ? "opacity-35 group-hover/swatch:scale-100" : ""}`}
+        } ${isOos ? "grayscale opacity-65" : ""}`}
         style={{ background }}
       >
-        {disabled && (
+        {isOos && (
           <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <span className="h-[1.5px] w-full -rotate-45 bg-ink/80" />
+            <span className="h-[1.5px] w-full -rotate-45 bg-white/85 dark:bg-black/75" />
           </span>
         )}
       </span>

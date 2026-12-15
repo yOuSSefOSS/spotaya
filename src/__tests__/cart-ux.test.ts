@@ -58,4 +58,27 @@ describe("cart UX keys, bilingual Buy Now copy, and shopping cart icon integrity
       );
     }
   });
+
+  it("never exposes exact stock counts on storefront and grays out out-of-stock colorways instead of hiding them", () => {
+    expect(en.common.soldOut).toBe("Out of stock");
+    expect(ar.common.soldOut).toBe("خلصان");
+    expect(en.cart.issues.insufficient_stock).not.toContain("{n}");
+    expect(ar.cart.issues.insufficient_stock).not.toContain("{n}");
+
+    for (const file of ["ProductCard.tsx", "ProductDetailClient.tsx", "CartDrawer.tsx"]) {
+      const content = fs.readFileSync(
+        path.resolve(import.meta.dirname, `../components/${file}`),
+        "utf8",
+      );
+      expect(content, `${file} must not display lowStock counts`).not.toContain("dict.common.lowStock");
+    }
+
+    const visualSrc = fs.readFileSync(
+      path.resolve(import.meta.dirname, "../components/ProductVisual.tsx"),
+      "utf8",
+    );
+    expect(visualSrc).toContain("outOfStock");
+    expect(visualSrc).toContain("#8E959C");
+    expect(visualSrc).toContain("grayscale");
+  });
 });

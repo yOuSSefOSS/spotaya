@@ -1163,7 +1163,7 @@ export function SettingsManager({
                 />
               </label>
               <label className="flex flex-col gap-1.5 text-xs font-bold text-ink">
-                <span>Low-Stock Badge Threshold (0 = hide)</span>
+                <span>Admin Low-Stock Alert Threshold (≤ units)</span>
                 <input
                   type="number"
                   min={0}

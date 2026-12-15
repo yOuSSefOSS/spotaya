@@ -529,9 +529,7 @@ export function CartDrawer({
 
                           {line.issue && (
                             <p className="mt-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-red-600 dark:text-red-300">
-                              {line.issue.code === "insufficient_stock"
-                                ? fmt(dict.cart.issues.insufficient_stock, { n: line.issue.available ?? 0 })
-                                : dict.cart.issues[line.issue.code]}
+                              {dict.cart.issues[line.issue.code]}
                             </p>
                           )}
 

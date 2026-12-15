@@ -34,17 +34,24 @@ export function ShopClient({
 
   // Derive distinct real colorways from currently visible category products (excluding generic "Standard")
   const colorOptions = useMemo(() => {
-    const map = new Map<string, { name: string; colorHex: string; accentHex: string | null; pattern: "solid" | "leaf" }>();
+    const map = new Map<
+      string,
+      { name: string; colorHex: string; accentHex: string | null; pattern: "solid" | "leaf"; inStock: boolean }
+    >();
     for (const p of products) {
       for (const v of p.variants) {
         if (!v.active || v.name.toLowerCase() === "standard") continue;
-        if (!map.has(v.name)) {
+        const existing = map.get(v.name);
+        if (!existing) {
           map.set(v.name, {
             name: v.name,
             colorHex: v.colorHex,
             accentHex: v.accentHex,
             pattern: v.pattern,
+            inStock: v.stock > 0,
           });
+        } else if (v.stock > 0 && !existing.inStock) {
+          existing.inStock = true;
         }
       }
     }
@@ -177,8 +184,10 @@ export function ShopClient({
               </button>
               {colorOptions.map((c) => {
                 const active = effectiveColor === c.name;
-                const bg =
-                  c.pattern === "leaf"
+                const isOos = !c.inStock;
+                const bg = isOos
+                  ? "#8E959C"
+                  : c.pattern === "leaf"
                     ? `conic-gradient(from 40deg, ${c.colorHex} 0 25%, ${c.accentHex || "#2F5A3B"} 25% 55%, #F59E0B 55% 78%, #9E4B32 78% 100%)`
                     : c.colorHex;
                 return (
@@ -188,15 +197,34 @@ export function ShopClient({
                     onClick={() => setSelectedColor(active ? "all" : c.name)}
                     className={`shrink-0 inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-bold transition-all active:scale-95 ${
                       active
-                        ? "border-ochre bg-ochre/15 text-ink ring-1 ring-ochre"
-                        : "border-line bg-canvas text-ink hover:border-pine/50"
+                        ? isOos
+                          ? "border-neutral-400 bg-neutral-500/15 text-ink-muted ring-1 ring-neutral-400"
+                          : "border-ochre bg-ochre/15 text-ink ring-1 ring-ochre"
+                        : isOos
+                          ? "border-line/70 bg-canvas/50 text-ink-muted opacity-70 hover:opacity-95"
+                          : "border-line bg-canvas text-ink hover:border-pine/50"
                     }`}
                   >
                     <span
-                      className="h-3.5 w-3.5 rounded-full ring-1 ring-black/20 dark:ring-white/25 shrink-0"
+                      className={`relative h-3.5 w-3.5 rounded-full ring-1 ring-black/20 dark:ring-white/25 shrink-0 ${
+                        isOos ? "grayscale" : ""
+                      }`}
                       style={{ background: bg }}
-                    />
-                    <span dir="ltr">{c.name}</span>
+                    >
+                      {isOos && (
+                        <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                          <span className="h-[1.5px] w-full -rotate-45 bg-white/85 dark:bg-black/75" />
+                        </span>
+                      )}
+                    </span>
+                    <span dir="ltr" className={isOos ? "line-through" : ""}>
+                      {c.name}
+                    </span>
+                    {isOos && (
+                      <span className="text-[10px] font-semibold text-ink-muted">
+                        · {dict.common.soldOut}
+                      </span>
+                    )}
                   </button>
                 );
               })}

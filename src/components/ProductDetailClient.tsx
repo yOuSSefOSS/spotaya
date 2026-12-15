@@ -198,8 +198,15 @@ export function ProductDetailClient({
                 placeholderLabel={
                   settings.showPlaceholderPhotoNote !== false ? dict.common.placeholderNote : undefined
                 }
-                className="h-full w-full"
+                className={`h-full w-full transition-all duration-300 ${!inStock && !product.giftOnly ? "grayscale opacity-80" : ""}`}
               />
+
+              {/* Out of stock badge on main photo when selected color is unavailable */}
+              {!inStock && !product.giftOnly && (
+                <span className="pointer-events-none absolute bottom-3 start-3 z-20 inline-flex items-center rounded-full bg-neutral-800/90 backdrop-blur-md border border-white/15 px-3.5 py-1 text-xs font-bold text-white shadow-sm">
+                  {dict.common.soldOut}
+                </span>
+              )}
 
               {/* Photo counter badge when multiple colorway angles exist */}
               {galleryPhotos.length > 1 && (
@@ -305,23 +312,28 @@ export function ProductDetailClient({
             <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
               {activeVariants.map((v) => {
                 const active = selected?.id === v.id;
+                const isOos = v.stock <= 0;
                 return (
                   <button
                     key={v.id}
                     type="button"
-                      onClick={() => {
-                        setSelectedId(v.id);
-                        setActiveSlide(0);
-                        setQty(1);
-                        setJustAdded(false);
-                      }}
+                    onClick={() => {
+                      setSelectedId(v.id);
+                      setActiveSlide(0);
+                      setQty(1);
+                      setJustAdded(false);
+                    }}
                     className={`group overflow-hidden rounded-2xl border p-1.5 text-start transition-all duration-200 hover:-translate-y-0.5 active:scale-95 ${
                       active
-                        ? "border-ochre ring-2 ring-ochre/30 bg-surface shadow-md"
-                        : "border-line bg-surface/75 hover:border-pine/50"
+                        ? isOos
+                          ? "border-neutral-400 ring-2 ring-neutral-400/35 bg-surface shadow-sm"
+                          : "border-ochre ring-2 ring-ochre/30 bg-surface shadow-md"
+                        : isOos
+                          ? "border-line/70 bg-surface/50 opacity-75 hover:opacity-95"
+                          : "border-line bg-surface/75 hover:border-pine/50"
                     }`}
                   >
-                    <div className="aspect-[4/3] overflow-hidden rounded-xl">
+                    <div className={`aspect-[4/3] overflow-hidden rounded-xl ${isOos ? "grayscale opacity-60" : ""}`}>
                       <ProductVisual
                         slug={product.slug}
                         name={`${product.name} - ${v.name}`}
@@ -336,9 +348,19 @@ export function ProductDetailClient({
                         className="h-full w-full"
                       />
                     </div>
-                    <p className="mt-1.5 text-[11px] font-bold text-ink truncate text-center" dir="ltr">
+                    <p
+                      className={`mt-1.5 text-[11px] font-bold truncate text-center ${
+                        isOos ? "text-ink-muted line-through" : "text-ink"
+                      }`}
+                      dir="ltr"
+                    >
                       {v.name}
                     </p>
+                    {isOos && (
+                      <p className="text-[10px] font-bold text-ink-muted text-center truncate">
+                        {dict.common.soldOut}
+                      </p>
+                    )}
                   </button>
                 );
               })}
@@ -411,11 +433,23 @@ export function ProductDetailClient({
               {/* Colorway Picker */}
               {activeVariants.length > 0 && (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between text-xs font-bold">
+                  <div className="flex items-center justify-between gap-2 text-xs font-bold">
                     <span className="text-ink-muted">{dict.product.pickColor}</span>
-                    <span className="rounded-full bg-canvas px-3 py-0.5 text-ink border border-line" dir="ltr">
-                      {selected?.name}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`rounded-full bg-canvas px-3 py-0.5 border border-line ${
+                          selected && selected.stock <= 0 ? "text-ink-muted line-through" : "text-ink"
+                        }`}
+                        dir="ltr"
+                      >
+                        {selected?.name}
+                      </span>
+                      {selected && selected.stock <= 0 && (
+                        <span className="rounded-full bg-neutral-500/20 border border-neutral-500/30 px-2.5 py-0.5 text-[11px] font-bold text-ink-muted">
+                          {dict.common.soldOut}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-4">
                     {activeVariants.map((variant) => (
@@ -426,7 +460,8 @@ export function ProductDetailClient({
                         accentHex={variant.accentHex}
                         pattern={variant.pattern}
                         selected={selected?.id === variant.id}
-                        disabled={variant.stock <= 0}
+                        outOfStock={variant.stock <= 0}
+                        outOfStockLabel={dict.common.soldOut}
                         onClick={() => {
                           setSelectedId(variant.id);
                           setActiveSlide(0);
@@ -436,43 +471,36 @@ export function ProductDetailClient({
                       />
                     ))}
                   </div>
-                  {selected &&
-                    (settings.lowStockBadgeThreshold ?? 5) > 0 &&
-                    selected.stock > 0 &&
-                    selected.stock <= (settings.lowStockBadgeThreshold ?? 5) && (
-                    <p className="inline-flex items-center gap-1.5 text-xs font-bold text-ochre-dark">
-                      <span className="h-1.5 w-1.5 rounded-full bg-ochre animate-pulse" />
-                      {fmt(dict.common.lowStock, { n: selected.stock })}
-                    </p>
-                  )}
                 </div>
               )}
 
               {/* Quantity + Two Clear Actions (Instant Add to Cart + Direct Buy Now) */}
               <div className="space-y-3.5">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-xs font-bold text-ink-muted">{dict.common.quantity}</span>
-                  <div className="inline-flex items-center rounded-full border border-line bg-canvas p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setQty((q) => Math.max(1, q - 1))}
-                      className="h-10 w-10 rounded-full flex items-center justify-center text-lg font-bold text-ink hover:bg-surface hover:text-pine-text transition-colors"
-                      aria-label="-"
-                    >
-                      −
-                    </button>
-                    <span className="min-w-9 text-center text-sm font-extrabold text-ink">{qty}</span>
-                    <button
-                      type="button"
-                      disabled={qty >= maxQty}
-                      onClick={() => setQty((q) => Math.min(maxQty, q + 1))}
-                      className="h-10 w-10 rounded-full flex items-center justify-center text-lg font-bold text-ink hover:bg-surface hover:text-pine-text transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
-                      aria-label="+"
-                    >
-                      +
-                    </button>
+                {inStock && (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-xs font-bold text-ink-muted">{dict.common.quantity}</span>
+                    <div className="inline-flex items-center rounded-full border border-line bg-canvas p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setQty((q) => Math.max(1, q - 1))}
+                        className="h-10 w-10 rounded-full flex items-center justify-center text-lg font-bold text-ink hover:bg-surface hover:text-pine-text transition-colors"
+                        aria-label="-"
+                      >
+                        −
+                      </button>
+                      <span className="min-w-9 text-center text-sm font-extrabold text-ink">{qty}</span>
+                      <button
+                        type="button"
+                        disabled={qty >= maxQty}
+                        onClick={() => setQty((q) => Math.min(maxQty, q + 1))}
+                        className="h-10 w-10 rounded-full flex items-center justify-center text-lg font-bold text-ink hover:bg-surface hover:text-pine-text transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
+                        aria-label="+"
+                      >
+                        +
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {!inStock ? (
                   <button
@@ -700,7 +728,11 @@ export function ProductDetailClient({
           <div className="mx-auto max-w-lg space-y-2">
             <div className="flex items-center justify-between gap-2 px-1 text-xs">
               <span className="font-semibold text-ink-muted truncate" dir="ltr">
-                {selected ? `${selected.name} · ×${qty}` : `×${qty}`}
+                {selected
+                  ? inStock
+                    ? `${selected.name} · ×${qty}`
+                    : `${selected.name} · ${dict.common.soldOut}`
+                  : `×${qty}`}
               </span>
               <span className="text-sm font-extrabold text-ink shrink-0">
                 {formatMoney(product.price * qty, locale)}

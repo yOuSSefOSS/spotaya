@@ -53,13 +53,17 @@ export default async function AdminOverviewPage(props: PageProps<"/admin">) {
   ]);
 
   // Exclude inactive products from low-stock alerts
-  const lowStock = products
-    .filter((p) => p.active)
-    .flatMap((p) =>
-      p.variants
-        .filter((v) => v.active && v.stock <= 5)
-        .map((v) => ({ productName: p.name, variantName: v.name, stock: v.stock, id: v.id })),
-    );
+  const lowStockLimit = settings.lowStockBadgeThreshold ?? 5;
+  const lowStock =
+    lowStockLimit > 0
+      ? products
+          .filter((p) => p.active)
+          .flatMap((p) =>
+            p.variants
+              .filter((v) => v.active && v.stock <= lowStockLimit)
+              .map((v) => ({ productName: p.name, variantName: v.name, stock: v.stock, id: v.id })),
+          )
+      : [];
 
   return (
     <div className="space-y-8">
@@ -162,7 +166,7 @@ export default async function AdminOverviewPage(props: PageProps<"/admin">) {
             Low Stock Alerts
           </p>
           <p className="text-3xl font-extrabold text-ink mt-1.5">{lowStock.length}</p>
-          <p className="text-[11px] text-ink-muted mt-1">Active variants ≤ 5 units</p>
+          <p className="text-[11px] text-ink-muted mt-1">Active variants ≤ {lowStockLimit} units</p>
         </SpotlightCard>
       </div>
 
@@ -170,7 +174,7 @@ export default async function AdminOverviewPage(props: PageProps<"/admin">) {
       {lowStock.length > 0 && (
         <div className="rounded-3xl border border-ochre/45 bg-ochre/12 p-5 space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-extrabold text-ochre-dark">Low Stock Alerts (≤ 5 units)</h2>
+            <h2 className="text-sm font-extrabold text-ochre-dark">Low Stock Alerts (≤ {lowStockLimit} units)</h2>
             <Link href="/admin/products" className="text-xs font-bold text-ochre-dark underline">
               Manage Stock
             </Link>

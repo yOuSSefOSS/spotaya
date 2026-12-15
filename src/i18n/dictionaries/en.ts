@@ -35,7 +35,7 @@ const en = {
     buyNow: "Buy now",
     added: "Added",
     viewDetails: "View",
-    soldOut: "Sold out",
+    soldOut: "Out of stock",
     lowStock: "Only {n} left",
     from: "From",
     save: "Save {amount}",
@@ -237,7 +237,7 @@ const en = {
     issues: {
       unavailable: "No longer available — please remove it.",
       out_of_stock: "Out of stock — please remove it.",
-      insufficient_stock: "Only {n} available — lower the quantity.",
+      insufficient_stock: "Requested quantity isn't available — please lower the quantity.",
       invalid_selection: "This bundle needs to be rebuilt.",
     },
     promo: {

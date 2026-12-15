@@ -245,7 +245,7 @@ const ar: Dictionary = {
     issues: {
       unavailable: "الحاجة دي مبقتش متاحة — امسحها من السلة.",
       out_of_stock: "خلصت من المخزن — امسحها من السلة.",
-      insufficient_stock: "فاضل {n} بس — قلّل الكمية شوية.",
+      insufficient_stock: "الكمية دي مش متوفرة دلوقتي — قلّل العدد شوية.",
       invalid_selection: "الباندل ده محتاج تتظبط ألوانه من تاني.",
     },
     promo: {
