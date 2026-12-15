@@ -808,4 +808,90 @@ export async function updateOrderAdmin(
   return res;
 }
 
+export type DeleteOrderResult =
+  | {
+      ok: true;
+      deletedOrderId: number;
+      deletedOrderNumber: string;
+      restoredStock: boolean;
+      releasedPromo: boolean;
+    }
+  | { ok: false; notFound?: boolean; error: string };
+
+/**
+ * Permanently deletes an order inside a row-locked transaction so every admin KPI
+ * (total orders, active revenue, AOV, pending WhatsApp, awaiting InstaPay, delivered count,
+ * low-stock alerts), variant inventory, and promo usage count update immediately.
+ */
+export async function deleteOrderAdmin(
+  id: number,
+  opts?: { restoreStock?: boolean },
+  dbArg?: DB,
+): Promise<DeleteOrderResult> {
+  const db = dbArg ?? (await getDb());
+
+  const res: DeleteOrderResult = await db
+    .transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(orders)
+        .where(eq(orders.id, id))
+        .for("update")
+        .limit(1);
+      if (!existing) {
+        return { ok: false as const, notFound: true, error: "Order not found" };
+      }
+
+      const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, id));
+      const sortedCounts = sortVariantEntries(collectOrderVariantCounts(items));
+
+      // Never double-restore cancelled orders; default to restoring active/delivered orders,
+      // and only restore returned orders when explicitly requested.
+      const shouldRestoreStock =
+        existing.status === "cancelled"
+          ? false
+          : existing.status === "returned"
+            ? opts?.restoreStock === true
+            : opts?.restoreStock !== false;
+
+      if (shouldRestoreStock) {
+        for (const [variantId, qty] of sortedCounts) {
+          await tx
+            .update(productVariants)
+            .set({ stock: sql`${productVariants.stock} + ${qty}` })
+            .where(eq(productVariants.id, variantId));
+        }
+      }
+
+      let releasedPromo = false;
+      if (existing.promoCode && existing.status !== "cancelled") {
+        const updatedPromo = await tx
+          .update(promoCodes)
+          .set({ usedCount: sql`GREATEST(0, ${promoCodes.usedCount} - 1)` })
+          .where(eq(promoCodes.code, existing.promoCode))
+          .returning({ id: promoCodes.id });
+        releasedPromo = updatedPromo.length > 0;
+      }
+
+      await tx.delete(orders).where(eq(orders.id, id));
+
+      return {
+        ok: true as const,
+        deletedOrderId: existing.id,
+        deletedOrderNumber: existing.number,
+        restoredStock: shouldRestoreStock && sortedCounts.length > 0,
+        releasedPromo,
+      };
+    })
+    .catch((err: unknown) => {
+      console.error("[spotaya] Failed to delete order:", err);
+      return { ok: false as const, error: "Could not delete order. Please try again." };
+    });
+
+  if (res.ok) {
+    revalidateCatalogTags(CACHE_TAGS.products, CACHE_TAGS.catalog);
+  }
+  return res;
+}
+
 class AdminUpdateError extends Error {}

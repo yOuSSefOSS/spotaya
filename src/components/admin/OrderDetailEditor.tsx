@@ -34,7 +34,11 @@ export function OrderDetailEditor({ order }: { order: OrderWithItems }) {
   const [trackingNumber, setTrackingNumber] = useState(order.trackingNumber ?? "");
   const [adminNotes, setAdminNotes] = useState(order.adminNotes ?? "");
   const [restockReturned, setRestockReturned] = useState(true);
+  const [restoreOnDelete, setRestoreOnDelete] = useState(
+    order.status !== "cancelled" && order.status !== "returned",
+  );
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const validStatusOptions: OrderStatus[] = [
@@ -81,6 +85,39 @@ export function OrderDetailEditor({ order }: { order: OrderWithItems }) {
       adminNotes: adminNotes.trim() || null,
       ...(status === "returned" && order.status !== "returned" ? { restockReturned } : {}),
     });
+  };
+
+  const handleDeleteOrder = async () => {
+    const stockSummary =
+      order.status === "cancelled"
+        ? "Stock and promo usage were already restored when this order was cancelled."
+        : restoreOnDelete
+          ? "Item stock will be restored back into inventory and all revenue/KPI numbers will update."
+          : "Item stock will NOT be changed, and all revenue/KPI numbers will update.";
+
+    const confirmed = window.confirm(
+      `Permanently remove order ${order.number}?\n\n${stockSummary}\n\nThis cannot be undone.`,
+    );
+    if (!confirmed) return;
+
+    setDeleting(true);
+    setFeedback(null);
+    try {
+      const qs =
+        order.status === "cancelled" ? "" : `?restoreStock=${restoreOnDelete ? "1" : "0"}`;
+      const res = await fetch(`/api/admin/orders/${order.id}${qs}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeedback({ ok: false, text: data.error || "Could not delete order" });
+        return;
+      }
+      router.push("/admin/orders");
+      router.refresh();
+    } catch {
+      setFeedback({ ok: false, text: "Network error while deleting order" });
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const fieldCls =
@@ -298,12 +335,47 @@ export function OrderDetailEditor({ order }: { order: OrderWithItems }) {
 
         <button
           type="submit"
-          disabled={saving}
+          disabled={saving || deleting}
           className="glare-btn rounded-full bg-pine px-6 py-2.5 text-sm font-bold text-white shadow-md shadow-pine/20 hover:bg-pine-dark disabled:opacity-60"
         >
           {saving ? "Saving…" : "Save Changes"}
         </button>
       </form>
+
+      {/* Danger Zone: Permanently Remove Order */}
+      <div className="rounded-3xl border border-red-500/30 bg-red-500/5 p-5 space-y-3">
+        <div>
+          <h3 className="text-sm font-extrabold text-red-500">Remove Order</h3>
+          <p className="text-xs text-ink-muted mt-0.5">
+            Permanently removes this order and updates dashboard totals, active revenue, average order value, and promo usage.
+          </p>
+        </div>
+
+        {order.status !== "cancelled" ? (
+          <label className="flex items-center gap-2.5 text-xs font-bold text-ink">
+            <input
+              type="checkbox"
+              checked={restoreOnDelete}
+              onChange={(e) => setRestoreOnDelete(e.target.checked)}
+              className="h-4 w-4 accent-pine"
+            />
+            <span>Restore item stock back into inventory</span>
+          </label>
+        ) : (
+          <p className="text-[11px] font-semibold text-ink-muted">
+            Stock &amp; promo slot were already restored when this order was cancelled.
+          </p>
+        )}
+
+        <button
+          type="button"
+          disabled={saving || deleting}
+          onClick={() => void handleDeleteOrder()}
+          className="rounded-full border border-red-500/45 bg-red-500/10 px-5 py-2 text-xs font-extrabold text-red-500 hover:bg-red-600 hover:text-white hover:border-red-600 transition-colors disabled:opacity-50"
+        >
+          {deleting ? "Removing…" : "Remove Order Permanently"}
+        </button>
+      </div>
     </div>
   );
 }

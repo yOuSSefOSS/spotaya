@@ -12,6 +12,8 @@ import { bundles, products, productVariants, promoCodes, settings } from "@/db/s
 import { getAllProductsWithVariants, getBundles, getStoreSettings } from "@/lib/catalog";
 import { SURPRISE_PICK_VARIANT_LABEL } from "@/lib/whatsapp-templates";
 import {
+  deleteOrderAdmin,
+  getOrderById,
   getOrderByNumberAndToken,
   getOrderKpis,
   listOrdersPaginated,
@@ -738,5 +740,120 @@ describe("orders transactional integration (in-memory PGlite Postgres)", () => {
         .where(eq(bundles.id, cozyKit.id));
       await db.update(settings).set({ data: origSettings }).where(eq(settings.id, 1));
     }
+  });
+
+  it("deletes orders transactionally, updating KPIs/revenue, restoring stock & promo usage without double-restoring cancelled orders", async () => {
+    const products = await getAllProductsWithVariants({ activeOnly: true }, db);
+    const everyday = products.find((p) => p.slug === "everyday-trunk-chair")!;
+    const variant = everyday.variants[0];
+
+    await db
+      .insert(promoCodes)
+      .values({
+        code: "DELTEST50",
+        type: "fixed",
+        value: 50,
+        minSubtotal: 400,
+        maxUses: 5,
+        usedCount: 0,
+        active: true,
+      })
+      .onConflictDoNothing();
+
+    const kpisBefore = await getOrderKpis({}, db);
+    const stockBefore = (
+      await db.select().from(productVariants).where(eq(productVariants.id, variant.id))
+    )[0].stock;
+
+    // 1. Place an active order with promo code -> verify KPIs, stock & promo change
+    const placed1 = await placeOrder(
+      {
+        items: [{ key: "p:del1", kind: "product", productId: everyday.id, variantId: variant.id, quantity: 2 }],
+        promoCode: "DELTEST50",
+        customerName: "Delete Active Test",
+        phone: "01055551111",
+        governorateCode: "CAI",
+        city: "Maadi",
+        address: "10 Road 9",
+        paymentMethod: "cod",
+        locale: "en",
+      },
+      db,
+    );
+    expect(placed1.ok).toBe(true);
+    if (!placed1.ok) return;
+
+    const kpisDuring = await getOrderKpis({}, db);
+    expect(kpisDuring.totalOrders).toBe(kpisBefore.totalOrders + 1);
+    expect(kpisDuring.activeOrdersCount).toBe(kpisBefore.activeOrdersCount + 1);
+    expect(kpisDuring.activeRevenue).toBe(kpisBefore.activeRevenue + placed1.order.total);
+    expect(kpisDuring.pendingWhatsapp).toBe(kpisBefore.pendingWhatsapp + 1);
+
+    const stockDuring = (
+      await db.select().from(productVariants).where(eq(productVariants.id, variant.id))
+    )[0].stock;
+    expect(stockDuring).toBe(stockBefore - 2);
+
+    // Delete active order -> KPIs, stock, and promo usage revert cleanly
+    const del1 = await deleteOrderAdmin(placed1.order.id, undefined, db);
+    expect(del1.ok).toBe(true);
+    if (del1.ok) {
+      expect(del1.restoredStock).toBe(true);
+    }
+    expect(await getOrderById(placed1.order.id, db)).toBeNull();
+
+    const kpisAfter1 = await getOrderKpis({}, db);
+    expect(kpisAfter1).toEqual(kpisBefore);
+    const stockAfter1 = (
+      await db.select().from(productVariants).where(eq(productVariants.id, variant.id))
+    )[0].stock;
+    expect(stockAfter1).toBe(stockBefore);
+    const promoAfter1 = (
+      await db.select().from(promoCodes).where(eq(promoCodes.code, "DELTEST50"))
+    )[0];
+    expect(promoAfter1.usedCount).toBe(0);
+
+    // 2. Place a second order, cancel it first (which restores stock & promo), then delete it
+    //    -> MUST NOT double-restore stock or double-decrement promo!
+    const placed2 = await placeOrder(
+      {
+        items: [{ key: "p:del2", kind: "product", productId: everyday.id, variantId: variant.id, quantity: 1 }],
+        promoCode: "DELTEST50",
+        customerName: "Delete Cancelled Test",
+        phone: "01055552222",
+        governorateCode: "CAI",
+        city: "Maadi",
+        address: "11 Road 9",
+        paymentMethod: "cod",
+        locale: "en",
+      },
+      db,
+    );
+    expect(placed2.ok).toBe(true);
+    if (!placed2.ok) return;
+
+    const cancelled = await updateOrderAdmin(placed2.order.id, { status: "cancelled" }, db);
+    expect(cancelled.ok).toBe(true);
+    const stockAfterCancel = (
+      await db.select().from(productVariants).where(eq(productVariants.id, variant.id))
+    )[0].stock;
+    expect(stockAfterCancel).toBe(stockBefore);
+
+    const del2 = await deleteOrderAdmin(placed2.order.id, undefined, db);
+    expect(del2.ok).toBe(true);
+    if (del2.ok) {
+      expect(del2.restoredStock).toBe(false);
+      expect(del2.releasedPromo).toBe(false);
+    }
+
+    const stockAfterDel2 = (
+      await db.select().from(productVariants).where(eq(productVariants.id, variant.id))
+    )[0].stock;
+    expect(stockAfterDel2).toBe(stockBefore);
+    expect(await getOrderKpis({}, db)).toEqual(kpisBefore);
+
+    // 3. Deleting a non-existent order returns notFound
+    const missing = await deleteOrderAdmin(999999, undefined, db);
+    expect(missing).toEqual({ ok: false, notFound: true, error: "Order not found" });
   });
 });

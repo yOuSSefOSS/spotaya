@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { DeleteOrderButton } from "@/components/admin/DeleteOrderButton";
 import { ORDER_STATUSES } from "@/db/schema";
 import { isAdminAuthenticated } from "@/lib/admin-auth";
 import { getStoreSettings } from "@/lib/catalog";
@@ -217,15 +218,23 @@ export default async function AdminOrdersPage(props: PageProps<"/admin/orders">)
                         {formatMoney(order.total, "en")}
                       </td>
                       <td className="px-4 py-3 text-end">
-                        <a
-                          href={waHref}
-                          target="_blank"
-                          rel="noreferrer"
-                          title="Send default WhatsApp order message"
-                          className="inline-flex items-center rounded-full bg-[#167D42]/15 border border-[#167D42]/35 px-3 py-1 text-[11px] font-bold text-[#167D42] dark:text-[#4ade80] hover:bg-[#167D42] hover:text-white transition-colors"
-                        >
-                          WhatsApp ↗
-                        </a>
+                        <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
+                          <a
+                            href={waHref}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Send default WhatsApp order message"
+                            className="inline-flex items-center rounded-full bg-[#167D42]/15 border border-[#167D42]/35 px-3 py-1 text-[11px] font-bold text-[#167D42] dark:text-[#4ade80] hover:bg-[#167D42] hover:text-white transition-colors"
+                          >
+                            WhatsApp ↗
+                          </a>
+                          <DeleteOrderButton
+                            orderId={order.id}
+                            orderNumber={order.number}
+                            status={order.status}
+                            hasPromo={Boolean(order.promoCode)}
+                          />
+                        </div>
                       </td>
                     </tr>
                   );
