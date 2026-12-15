@@ -181,8 +181,7 @@ async function buildLifestyleCardAsset({ sourceFile, outName, extractRegion }) {
 
 /**
  * Generates responsive hero background images from the official customer hangout photo (1797277032172.jpeg).
- * - Desktop: crisp 1920x1280 landscape WebP
- * - Mobile: balanced 1200x1100 near-square crop framing all 5 friends, open trunk, chairs, and table cleanly
+ * Trims empty dark space above the trunk lid so the squad, chairs, X-frames, and table sit prominently in frame.
  */
 async function buildHeroAssets() {
   const heroSource = path.join(rawAssetsDir, "1797277032172.jpeg");
@@ -195,22 +194,28 @@ async function buildHeroAssets() {
   const w = meta.width ?? 6000;
   const h = meta.height ?? 4000;
 
+  // Raise framing up by trimming empty top space above the trunk so foreground chairs & table are unmistakably visible
+  const desktopTop = Math.round(h * 0.14);
+  const desktopH = h - desktopTop;
   const desktopBuf = await sharp(heroSource)
     .rotate()
-    .resize({ width: 1920, height: 1280, fit: "cover", position: "center" })
-    .modulate({ brightness: 1.04, saturation: 1.04 })
+    .extract({ left: 0, top: desktopTop, width: w, height: desktopH })
+    .resize({ width: 1920, height: Math.round((1920 * desktopH) / w), fit: "cover" })
+    .modulate({ brightness: 1.06, saturation: 1.05 })
     .sharpen({ sigma: 0.7 })
     .webp({ quality: 83, effort: 6 })
     .toBuffer();
 
-  // Crop horizontal margins gently so all 5 friends (approx 10%..90% width), trunk & chairs fit crisply on mobile
-  const cropW = Math.round(w * 0.84);
-  const cropLeft = Math.round(w * 0.08);
+  // Keep both left & right foreground chairs + table + open trunk inside a wide mobile showcase crop
+  const mobileLeft = Math.round(w * 0.06);
+  const mobileW = Math.round(w * 0.88);
+  const mobileTop = Math.round(h * 0.15);
+  const mobileH = h - mobileTop;
   const mobileBuf = await sharp(heroSource)
     .rotate()
-    .extract({ left: cropLeft, top: 0, width: cropW, height: h })
-    .resize({ width: 1200, height: Math.round((1200 * h) / cropW), fit: "cover" })
-    .modulate({ brightness: 1.05, saturation: 1.05 })
+    .extract({ left: mobileLeft, top: mobileTop, width: mobileW, height: mobileH })
+    .resize({ width: 1200, height: Math.round((1200 * mobileH) / mobileW), fit: "cover" })
+    .modulate({ brightness: 1.06, saturation: 1.05 })
     .sharpen({ sigma: 0.7 })
     .webp({ quality: 82, effort: 6 })
     .toBuffer();

@@ -131,11 +131,12 @@ describe("official customer product media & color-isolated galleries", () => {
     }
   });
 
-  it("removes How It Works, hero subtitle, and hero prices while using official hero background", () => {
+  it("removes How It Works, hero subtitle, discount banner, and hero prices while using official hero background", () => {
     const homePagePath = path.resolve(import.meta.dirname, "../app/[locale]/page.tsx");
     const src = fs.readFileSync(homePagePath, "utf8");
     expect(src).not.toContain('id="how-it-works"');
     expect(src).not.toContain("dict.home.howTitle");
+    expect(src).not.toContain("dict.home.discountTitle");
     expect(src).not.toContain("dict.hero.fromPrice");
     expect(src).not.toContain("heroSubtitle");
     expect(src).toContain("OFFICIAL_HERO_IMAGES.desktop");

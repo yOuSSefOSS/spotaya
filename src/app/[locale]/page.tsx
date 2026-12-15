@@ -210,43 +210,48 @@ export default async function HomePage(props: PageProps<"/[locale]">) {
         }}
       />
 
-      {/* Full-Bleed Cinematic Photography Hero — Zero Prices, Zero Clutter, Built for Mobile */}
+      {/* Full-Bleed Cinematic Photography Hero — Chairs Clearly Raised Into View on Mobile & Desktop */}
       <div>
-        <section className="relative isolate overflow-hidden bg-[#050b08] min-h-[520px] sm:min-h-[580px] lg:min-h-[650px] max-h-[780px] flex flex-col justify-between md:justify-end">
-          {/* Official Squad Behind-the-Trunk Background Photo */}
-          <picture className="pointer-events-none absolute inset-0 -z-20 block h-full w-full">
-            <source media="(min-width: 768px)" srcSet={OFFICIAL_HERO_IMAGES.desktop} type="image/webp" />
-            <img
-              src={OFFICIAL_HERO_IMAGES.mobile}
-              alt={heroTitle}
-              loading="eager"
-              fetchPriority="high"
-              decoding="sync"
-              className="h-full w-full object-cover object-[50%_22%] md:object-[56%_38%]"
+        <section className="relative isolate overflow-hidden bg-[#050b08] md:min-h-[600px] lg:min-h-[660px] md:max-h-[780px] flex flex-col justify-between md:justify-end">
+          {/* Official Squad Behind-the-Trunk Background Photo:
+              Mobile frames the full width (both foreground chairs, X-legs, table & trunk) cleanly in the upper stage
+              melting smoothly into #050b08; Desktop raises the scene (object-[50%_82%]) so chairs & table shine brightly. */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-[310px] sm:h-[370px] md:inset-0 md:h-full -z-20 overflow-hidden">
+            <picture className="block h-full w-full">
+              <source media="(min-width: 768px)" srcSet={OFFICIAL_HERO_IMAGES.desktop} type="image/webp" />
+              <img
+                src={OFFICIAL_HERO_IMAGES.mobile}
+                alt={heroTitle}
+                loading="eager"
+                fetchPriority="high"
+                decoding="sync"
+                className="h-full w-full object-cover object-[50%_76%] md:object-[50%_82%]"
+              />
+            </picture>
+            {/* Mobile soft bottom melt so the photo transitions seamlessly into the dark hero base */}
+            <div
+              aria-hidden="true"
+              className="md:hidden absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-[#050b08]/55 to-transparent"
             />
-          </picture>
+            <div
+              aria-hidden="true"
+              className="md:hidden absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#050b08] via-[#050b08]/65 to-transparent"
+            />
+          </div>
 
-          {/* Editorial Scrims: crystal-clear open window on the squad & gear, AAA contrast behind typography */}
+          {/* Desktop Editorial Scrims: keep the reading side crisp while leaving chairs & squad vivid */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 -z-10 md:hidden bg-gradient-to-b from-[#050b08]/55 via-[#050b08]/10 via-[34%] to-[#050b08]/95"
+            className="pointer-events-none absolute inset-0 -z-10 hidden md:block bg-gradient-to-r rtl:bg-gradient-to-l from-[#050b08]/84 via-[#050b08]/38 via-[40%] to-transparent"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-[56%] -z-10 md:hidden bg-gradient-to-t from-[#050b08] via-[#050b08]/78 to-transparent"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 -z-10 hidden md:block bg-gradient-to-r rtl:bg-gradient-to-l from-[#050b08]/90 via-[#050b08]/52 via-[46%] to-[#050b08]/14"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-[52%] -z-10 hidden md:block bg-gradient-to-t from-[#050b08]/92 via-[#050b08]/35 to-transparent"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[38%] -z-10 hidden md:block bg-gradient-to-t from-[#050b08]/88 via-[#050b08]/25 to-transparent"
           />
 
-          {/* Top Floating Season Eyebrow on Mobile (keeps the middle photo completely open & clean) */}
-          <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 pt-4 md:hidden">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-black/45 backdrop-blur-md px-3.5 py-1.5 text-[11.5px] font-bold tracking-wide text-white shadow-lg">
+          {/* Top Floating Season Eyebrow on Mobile */}
+          <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 pt-3.5 md:hidden">
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-black/45 backdrop-blur-md px-3.5 py-1.5 text-[11px] font-bold tracking-wide text-white shadow-lg">
               <span className="relative flex h-2 w-2 shrink-0">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-ochre-bright opacity-80" />
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-ochre-bright" />
@@ -256,7 +261,7 @@ export default async function HomePage(props: PageProps<"/[locale]">) {
           </div>
 
           {/* Primary Editorial Typography, Dual CTAs & Clean Price-Free Category Shortcuts */}
-          <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 pb-5 pt-24 md:pt-20 md:pb-12 lg:pb-14">
+          <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 pt-[218px] sm:pt-[270px] pb-5 md:pt-20 md:pb-10 lg:pb-12">
             <div className="max-w-2xl space-y-4 sm:space-y-6">
               <div className="hidden md:inline-flex items-center gap-2.5 rounded-full border border-white/20 bg-black/45 backdrop-blur-md px-4 py-1.5 text-xs font-bold tracking-wide text-white shadow-lg">
                 <span className="relative flex h-2 w-2 shrink-0">
@@ -403,50 +408,6 @@ export default async function HomePage(props: PageProps<"/[locale]">) {
               </BlurReveal>
             ))}
           </div>
-        </section>
-      )}
-
-      {/* Automatic >700 EGP 10% Discount Glue-Dots Banner */}
-      {settings.showDiscountBanner !== false && settings.autoDiscountPercent > 0 && (
-        <section className="mx-auto max-w-6xl px-4 sm:px-6">
-          <BlurReveal>
-            <div className="relative overflow-hidden rounded-[2rem] border border-pine-bright/25 bg-[#062415] dark:bg-[#081a12] px-6 py-9 sm:px-12 sm:py-12 text-white shadow-2xl shadow-pine/15">
-              <GlueDotsCanvas variant="banner" forceDark />
-
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute -end-20 -top-20 h-72 w-72 rounded-full bg-ochre/20 blur-3xl"
-              />
-
-              <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-                <div className="space-y-2.5 max-w-xl">
-                  <span className="inline-flex items-center gap-2 rounded-full bg-ochre-bright px-3.5 py-1 text-xs font-extrabold text-[#0b130f] shadow-md shadow-ochre/30">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#0b130f]" />
-                    {fmt(dict.home.discountBadge, { percent: settings.autoDiscountPercent })}
-                  </span>
-                  <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight">
-                    {fmt(dict.home.discountTitle, {
-                      threshold: formatMoney(settings.autoDiscountThreshold, locale),
-                      percent: settings.autoDiscountPercent,
-                    })}
-                  </h2>
-                  <p className="text-sm sm:text-base text-white/80 leading-relaxed">
-                    {dict.home.discountBody}
-                  </p>
-                </div>
-
-                <Magnetic strength={0.25}>
-                  <Link
-                    href={`/${locale}/shop`}
-                    className="glare-btn shrink-0 inline-flex min-h-[48px] items-center gap-2 rounded-full bg-ochre-bright px-7 py-3.5 text-sm font-extrabold text-[#0b130f] shadow-xl shadow-black/30 hover:bg-[#ffbe2e]"
-                  >
-                    <span>{dict.nav.shop}</span>
-                    <span aria-hidden="true">{arrow}</span>
-                  </Link>
-                </Magnetic>
-              </div>
-            </div>
-          </BlurReveal>
         </section>
       )}
 

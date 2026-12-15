@@ -953,12 +953,6 @@ export function SettingsManager({
                 onChange={(v) => setForm({ ...form, showChairComparison: v })}
               />
               <ToggleCard
-                title="Auto-Discount Promo Banner"
-                description="Shows the dark emerald spend-over-threshold discount callout banner."
-                checked={form.showDiscountBanner}
-                onChange={(v) => setForm({ ...form, showDiscountBanner: v })}
-              />
-              <ToggleCard
                 title="Trust & Shipping Strip"
                 description="Shows Cash on Delivery, InstaPay, Egypt delivery & returns trust cards."
                 checked={form.showTrustStrip}

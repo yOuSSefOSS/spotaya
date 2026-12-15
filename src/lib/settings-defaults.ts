@@ -56,7 +56,7 @@ export const DEFAULT_SETTINGS: StoreSettings = {
   showMarqueeTicker: true,
   showHowItWorks: false,
   showChairComparison: true,
-  showDiscountBanner: true,
+  showDiscountBanner: false,
   showTrustStrip: true,
   showSocialStrip: true,
   storeNoticeEnabled: false,
