@@ -69,7 +69,7 @@ export const OFFICIAL_PRODUCT_SPECS: readonly OfficialProductMediaSpec[] = [
           "/images/products/everyday-beige-1.webp",
           "/images/products/everyday-carry-bag.webp",
         ],
-        matchName: /\b(beige|cream|ivory|off[\s-]?white|sand)\b|بيج|كريم/i,
+        matchName: /\b(beige|cream|ivory|white|off[\s-]?white|sand)\b|بيج|كريم|أبيض|ابيض/i,
       },
       {
         key: "everyday-leaf",
@@ -213,14 +213,16 @@ export function findOfficialProductSpec(product: {
 export function matchOfficialColorway(
   spec: OfficialProductMediaSpec,
   variant: Pick<ProductVariant, "name" | "pattern" | "imageUrl">,
+  opts?: { matchCustomUploadsByName?: boolean },
 ): OfficialColorwaySpec | null {
   if (variant.imageUrl) {
     const byUrl = OFFICIAL_COLORWAY_BY_PRIMARY_URL.get(variant.imageUrl);
     if (byUrl && spec.colorways.some((c) => c.key === byUrl.key)) {
       return byUrl;
     }
-    // If admin uploaded a custom non-official image for this variant, do not misclassify it
-    if (!variant.imageUrl.startsWith("/images/products/")) {
+    // If admin uploaded a custom non-official image for this variant, do not overwrite or misclassify it
+    // unless caller explicitly wants name/pattern matching (e.g. official sync deduplication).
+    if (!opts?.matchCustomUploadsByName && !variant.imageUrl.startsWith("/images/products/")) {
       return null;
     }
   }
@@ -260,7 +262,10 @@ export function getVariantGalleryPhotos(
   };
 
   const explicitVariantGallery = Array.isArray(variant?.galleryUrls)
-    ? variant.galleryUrls.map((u) => u.trim()).filter(Boolean)
+    ? variant.galleryUrls
+        .filter((u): u is string => typeof u === "string")
+        .map((u) => u.trim())
+        .filter(Boolean)
     : [];
 
   if (explicitVariantGallery.length > 0) {

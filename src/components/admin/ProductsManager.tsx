@@ -109,10 +109,18 @@ export function ProductsManager({
   const [editingVariant, setEditingVariant] = useState<VariantDraft | null>(null);
 
   const reload = async () => {
-    const res = await fetch("/api/admin/products");
-    if (res.ok) {
-      const data = await res.json();
-      setProducts(data.products);
+    try {
+      const res = await fetch("/api/admin/products", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.products)) {
+          setProducts(data.products);
+        }
+      } else {
+        setMessage({ ok: false, text: "Could not refresh products list. Please try reloading." });
+      }
+    } catch {
+      setMessage({ ok: false, text: "Network error while refreshing products." });
     }
     router.refresh();
   };
@@ -945,6 +953,21 @@ export function ProductsManager({
 
       {/* Products List */}
       <div className="space-y-4">
+        {products.length === 0 && (
+          <div className="surface-card rounded-3xl p-8 text-center space-y-3">
+            <p className="text-sm font-bold text-ink">No products loaded yet.</p>
+            <p className="text-xs text-ink-muted">
+              Click refresh to reload your catalog from the database, or add your first product above.
+            </p>
+            <button
+              type="button"
+              onClick={() => void reload()}
+              className="rounded-full bg-pine px-5 py-2 text-xs font-bold text-white hover:bg-pine-dark"
+            >
+              Reload Products
+            </button>
+          </div>
+        )}
         {products.map((p) => (
           <div key={p.id} className="surface-card rounded-3xl p-5 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">

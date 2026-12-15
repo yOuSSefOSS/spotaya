@@ -70,10 +70,12 @@ async function queryAllProductsWithVariants(
   dbArg?: DBOrTx,
 ): Promise<ProductWithVariants[]> {
   const db = dbArg ?? (await getDb());
-  const [prodRows, varRows] = await Promise.all([
-    db.select().from(products).orderBy(asc(products.sortOrder), asc(products.id)),
-    db.select().from(productVariants).orderBy(asc(productVariants.sortOrder), asc(productVariants.id)),
-  ]);
+  // Query sequentially rather than Promise.all so pooled connections never pipeline Simple Queries.
+  const prodRows = await db.select().from(products).orderBy(asc(products.sortOrder), asc(products.id));
+  const varRows = await db
+    .select()
+    .from(productVariants)
+    .orderBy(asc(productVariants.sortOrder), asc(productVariants.id));
 
   const variantsByProduct = new Map<number, typeof varRows>();
   for (const v of varRows) {
@@ -165,9 +167,15 @@ const cachedStoreSettings = unstable_cache(
 );
 
 const cachedProducts = unstable_cache(
-  async (activeOnly: boolean, includeGiftOnly: boolean) =>
-    queryAllProductsWithVariants({ activeOnly, includeGiftOnly }),
-  ["spotaya-products"],
+  async (activeOnly: boolean, includeGiftOnly: boolean) => {
+    const rows = await queryAllProductsWithVariants({ activeOnly, includeGiftOnly });
+    // Guard against cache poisoning: never cache an empty-variants snapshot when active products exist.
+    if (rows.some((p) => p.active) && rows.every((p) => p.variants.length === 0)) {
+      throw new Error("Skipped caching suspicious empty-variants catalog snapshot");
+    }
+    return rows;
+  },
+  ["spotaya-products-v2"],
   { tags: [CACHE_TAGS.products, CACHE_TAGS.catalog], revalidate: 60 },
 );
 

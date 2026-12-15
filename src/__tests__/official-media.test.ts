@@ -324,5 +324,34 @@ describe("idempotent official catalog media DB sync (legacy Supabase upgrade)", 
       archivedLegacyVariants: 0,
       updatedBundles: 0,
     });
+
+    // Custom admin-uploaded Supabase photos on existing colorways (even renamed e.g. "white")
+    // must NOT trigger pending updates or duplicate colorways during sync
+    const evBlack = evAfter.variants.find((v) => v.name === "Black")!;
+    const evBeige = evAfter.variants.find((v) => v.name === "Beige")!;
+    await db
+      .update(productVariants)
+      .set({
+        imageUrl: "https://example.supabase.co/storage/v1/object/public/spotaya-uploads/1797322685522-f7ce35b2f5cb.webp",
+        galleryUrls: [],
+      })
+      .where(eq(productVariants.id, evBlack.id));
+    await db
+      .update(productVariants)
+      .set({
+        name: "white",
+        imageUrl: "https://example.supabase.co/storage/v1/object/public/spotaya-uploads/1797322602422-69ef9e6de6d0.webp",
+        galleryUrls: [],
+      })
+      .where(eq(productVariants.id, evBeige.id));
+
+    const customProducts = await getAllProductsWithVariants(
+      { activeOnly: false, includeGiftOnly: true, enrichMedia: false },
+      db,
+    );
+    expect(countPendingOfficialMediaUpdates({ products: customProducts, bundles: rawBundlesAfter })).toBe(0);
+    const thirdSync = await syncOfficialCatalogMedia(db);
+    expect(thirdSync.addedVariants).toBe(0);
+    expect(thirdSync.updatedVariants).toBe(0);
   });
 });

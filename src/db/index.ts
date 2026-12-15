@@ -60,16 +60,24 @@ async function createDb(): Promise<DB> {
   if (url) {
     const { default: postgres } = await import("postgres");
     const isLocal = url.includes("localhost") || url.includes("127.0.0.1");
-    const client = postgres(url, {
-      max: Number(process.env.DATABASE_POOL_MAX ?? 5),
-      // Supabase transaction pooler (port 6543) does not support prepared statements.
+    // Disable both prepared statements AND wire-protocol pipelining (`max_pipeline: 0`):
+    // Supabase's transaction pooler (Supavisor on port 6543) multiplexes sockets across backends,
+    // so pipelined Simple Queries can hang or return mismatched/empty rows under concurrent load.
+    const baseOptions = {
       prepare: false,
+      fetch_types: false,
       idle_timeout: 20,
       connect_timeout: 10,
       max_lifetime: 60 * 30,
-      ...(isLocal ? {} : { ssl: "require" }),
+      ...(isLocal ? {} : { ssl: "require" as const }),
+    };
+    const client = postgres(url, {
+      ...baseOptions,
+      max: Number(process.env.DATABASE_POOL_MAX ?? 5),
+      ...({ max_pipeline: 0 } as Record<string, unknown>),
     });
     // Zero-downtime idempotent column guard for live Supabase deployments before manual `db:setup`.
+    // Runs only a tiny read when already present; uses the direct (non-pooling) URL if DDL is needed.
     try {
       const existing = await client`
         SELECT 1 FROM information_schema.columns
@@ -79,10 +87,25 @@ async function createDb(): Promise<DB> {
         LIMIT 1
       `;
       if (existing.length === 0) {
-        await client`
-          ALTER TABLE "product_variants"
-          ADD COLUMN IF NOT EXISTS "gallery_urls" jsonb DEFAULT '[]'::jsonb NOT NULL
-        `;
+        const directUrl = resolveDirectDatabaseUrl() ?? url;
+        const ddlClient =
+          directUrl === url
+            ? client
+            : postgres(directUrl, {
+                ...baseOptions,
+                max: 1,
+                ...({ max_pipeline: 0 } as Record<string, unknown>),
+              });
+        try {
+          await ddlClient`
+            ALTER TABLE "product_variants"
+            ADD COLUMN IF NOT EXISTS "gallery_urls" jsonb DEFAULT '[]'::jsonb NOT NULL
+          `;
+        } finally {
+          if (ddlClient !== client) {
+            await ddlClient.end({ timeout: 5 }).catch(() => {});
+          }
+        }
       }
     } catch (err) {
       console.warn("[spotaya] Could not auto-verify product_variants.gallery_urls:", err);

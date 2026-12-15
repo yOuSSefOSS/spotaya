@@ -42,7 +42,9 @@ export function countPendingOfficialMediaUpdates(input: {
     }
 
     for (const cw of spec.colorways) {
-      const existing = prod.variants.find((v) => matchOfficialColorway(spec, v)?.key === cw.key);
+      const existing = prod.variants.find(
+        (v) => matchOfficialColorway(spec, v, { matchCustomUploadsByName: true })?.key === cw.key,
+      );
       if (!existing) {
         pending += 1;
       } else if (
@@ -128,7 +130,9 @@ export async function syncOfficialCatalogMedia(db: DB): Promise<OfficialMediaSyn
       for (let i = 0; i < spec.colorways.length; i += 1) {
         const cw = spec.colorways[i];
         const existing = prodVars.find(
-          (v) => !matchedVariantIds.has(v.id) && matchOfficialColorway(spec, v)?.key === cw.key,
+          (v) =>
+            !matchedVariantIds.has(v.id) &&
+            matchOfficialColorway(spec, v, { matchCustomUploadsByName: true })?.key === cw.key,
         );
 
         if (existing) {

@@ -3,25 +3,22 @@ import { ProductsManager } from "@/components/admin/ProductsManager";
 import { countPendingOfficialMediaUpdates } from "@/db/official-media-sync";
 import { isAdminAuthenticated } from "@/lib/admin-auth";
 import { getAllProductsWithVariants, getBundles } from "@/lib/catalog";
+import { enrichProductWithOfficialMedia } from "@/lib/official-catalog-media";
 
 export default async function AdminProductsPage() {
   if (!(await isAdminAuthenticated())) {
     redirect("/admin/login");
   }
-  const [products, rawProducts, rawBundles] = await Promise.all([
-    getAllProductsWithVariants({
-      activeOnly: false,
-      includeGiftOnly: true,
-      fresh: true,
-    }),
-    getAllProductsWithVariants({
-      activeOnly: false,
-      includeGiftOnly: true,
-      fresh: true,
-      enrichMedia: false,
-    }),
-    getBundles({ activeOnly: false, fresh: true, enrichMedia: false }),
-  ]);
+  // Load raw catalog sequentially (3 small queries instead of 5 parallel queries)
+  // and derive enriched view in memory so connection poolers stay fast and rock-solid.
+  const rawProducts = await getAllProductsWithVariants({
+    activeOnly: false,
+    includeGiftOnly: true,
+    fresh: true,
+    enrichMedia: false,
+  });
+  const rawBundles = await getBundles({ activeOnly: false, fresh: true, enrichMedia: false });
+  const products = rawProducts.map((p) => enrichProductWithOfficialMedia(p));
   const pendingOfficialMediaCount = countPendingOfficialMediaUpdates({
     products: rawProducts,
     bundles: rawBundles,
