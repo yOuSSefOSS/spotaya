@@ -86,8 +86,22 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/admin/
       .where(eq(productVariants.id, variantId))
       .returning();
 
-    if (updates.imageUrl !== undefined && existing.imageUrl && existing.imageUrl !== updated.imageUrl) {
-      await deleteUploadedImage(existing.imageUrl);
+    // Clean up ONLY truly removed uploaded images (never delete a photo that was simply reordered between imageUrl and galleryUrls!)
+    if (updates.imageUrl !== undefined || updates.galleryUrls !== undefined) {
+      const nextSet = new Set<string>(
+        [
+          updated.imageUrl,
+          ...(Array.isArray(updated.galleryUrls) ? updated.galleryUrls : []),
+        ].filter((u): u is string => Boolean(u)),
+      );
+      const prevUrls = [
+        existing.imageUrl,
+        ...(Array.isArray(existing.galleryUrls) ? existing.galleryUrls : []),
+      ].filter((u): u is string => Boolean(u));
+      const removed = Array.from(new Set(prevUrls)).filter((u) => !nextSet.has(u));
+      if (removed.length > 0) {
+        await Promise.allSettled(removed.map((u) => deleteUploadedImage(u)));
+      }
     }
 
     revalidateCatalogTags(CACHE_TAGS.products, CACHE_TAGS.catalog);
@@ -159,8 +173,12 @@ export async function DELETE(request: NextRequest, ctx: RouteContext<"/api/admin
 
     if (!deleted) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-    if (existing.imageUrl) {
-      await deleteUploadedImage(existing.imageUrl);
+    const urlsToClean = [
+      existing.imageUrl,
+      ...(Array.isArray(existing.galleryUrls) ? existing.galleryUrls : []),
+    ].filter((u): u is string => Boolean(u));
+    if (urlsToClean.length > 0) {
+      await Promise.allSettled(Array.from(new Set(urlsToClean)).map((u) => deleteUploadedImage(u)));
     }
 
     revalidateCatalogTags(CACHE_TAGS.products, CACHE_TAGS.catalog);

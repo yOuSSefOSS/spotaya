@@ -15,6 +15,13 @@
       "when": 1796084491057,
       "tag": "0001_launch_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797327062825,
+      "tag": "0002_variant_galleries",
+      "breakpoints": true
     }
   ]
 }

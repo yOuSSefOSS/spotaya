@@ -50,7 +50,7 @@ const renamedProducts: ProductWithVariants[] = [
     createdAt: now,
     updatedAt: now,
     variants: [
-      { id: 11, productId: 1, name: "Sand", colorHex: "#D9C8A9", accentHex: null, pattern: "solid", sku: "LC-S", stock: 10, imageUrl: null, active: true, sortOrder: 0 },
+      { id: 11, productId: 1, name: "Sand", colorHex: "#D9C8A9", accentHex: null, pattern: "solid", sku: "LC-S", stock: 10, imageUrl: null, galleryUrls: [], active: true, sortOrder: 0 },
     ],
   },
   {
@@ -78,7 +78,7 @@ const renamedProducts: ProductWithVariants[] = [
     createdAt: now,
     updatedAt: now,
     variants: [
-      { id: 12, productId: 2, name: "Forest", colorHex: "#2E4B36", accentHex: null, pattern: "solid", sku: "SL-F", stock: 8, imageUrl: null, active: true, sortOrder: 0 },
+      { id: 12, productId: 2, name: "Forest", colorHex: "#2E4B36", accentHex: null, pattern: "solid", sku: "SL-F", stock: 8, imageUrl: null, galleryUrls: [], active: true, sortOrder: 0 },
     ],
   },
   {
@@ -106,7 +106,7 @@ const renamedProducts: ProductWithVariants[] = [
     createdAt: now,
     updatedAt: now,
     variants: [
-      { id: 13, productId: 3, name: "Standard", colorHex: "#C88A36", accentHex: null, pattern: "solid", sku: "CTD", stock: 15, imageUrl: null, active: true, sortOrder: 0 },
+      { id: 13, productId: 3, name: "Standard", colorHex: "#C88A36", accentHex: null, pattern: "solid", sku: "CTD", stock: 15, imageUrl: null, galleryUrls: [], active: true, sortOrder: 0 },
     ],
   },
   {
@@ -134,7 +134,7 @@ const renamedProducts: ProductWithVariants[] = [
     createdAt: now,
     updatedAt: now,
     variants: [
-      { id: 14, productId: 4, name: "Standard", colorHex: "#1F1F1F", accentHex: "#FCAC09", pattern: "solid", sku: "STC", stock: 6, imageUrl: null, active: true, sortOrder: 0 },
+      { id: 14, productId: 4, name: "Standard", colorHex: "#1F1F1F", accentHex: "#FCAC09", pattern: "solid", sku: "STC", stock: 6, imageUrl: null, galleryUrls: [], active: true, sortOrder: 0 },
     ],
   },
   {
@@ -162,7 +162,7 @@ const renamedProducts: ProductWithVariants[] = [
     createdAt: now,
     updatedAt: now,
     variants: [
-      { id: 15, productId: 5, name: "Navy", colorHex: "#22304A", accentHex: null, pattern: "solid", sku: "CSH", stock: 10, imageUrl: null, active: true, sortOrder: 0 },
+      { id: 15, productId: 5, name: "Navy", colorHex: "#22304A", accentHex: null, pattern: "solid", sku: "CSH", stock: 10, imageUrl: null, galleryUrls: [], active: true, sortOrder: 0 },
     ],
   },
 ];

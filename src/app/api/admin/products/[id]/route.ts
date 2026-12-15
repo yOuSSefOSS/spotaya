@@ -106,7 +106,7 @@ export async function DELETE(request: NextRequest, ctx: RouteContext<"/api/admin
     }
 
     const existingVars = await db
-      .select({ imageUrl: productVariants.imageUrl })
+      .select({ imageUrl: productVariants.imageUrl, galleryUrls: productVariants.galleryUrls })
       .from(productVariants)
       .where(eq(productVariants.productId, numId));
 
@@ -121,7 +121,10 @@ export async function DELETE(request: NextRequest, ctx: RouteContext<"/api/admin
     const urlsToClean = [
       existing.imageUrl,
       ...(Array.isArray(existing.galleryUrls) ? existing.galleryUrls : []),
-      ...existingVars.map((v) => v.imageUrl),
+      ...existingVars.flatMap((v) => [
+        v.imageUrl,
+        ...(Array.isArray(v.galleryUrls) ? v.galleryUrls : []),
+      ]),
     ];
     await Promise.allSettled(urlsToClean.map((u) => deleteUploadedImage(u)));
 

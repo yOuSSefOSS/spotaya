@@ -69,6 +69,24 @@ async function createDb(): Promise<DB> {
       max_lifetime: 60 * 30,
       ...(isLocal ? {} : { ssl: "require" }),
     });
+    // Zero-downtime idempotent column guard for live Supabase deployments before manual `db:setup`.
+    try {
+      const existing = await client`
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'product_variants'
+          AND column_name = 'gallery_urls'
+        LIMIT 1
+      `;
+      if (existing.length === 0) {
+        await client`
+          ALTER TABLE "product_variants"
+          ADD COLUMN IF NOT EXISTS "gallery_urls" jsonb DEFAULT '[]'::jsonb NOT NULL
+        `;
+      }
+    } catch (err) {
+      console.warn("[spotaya] Could not auto-verify product_variants.gallery_urls:", err);
+    }
     return drizzlePostgres(client, { schema });
   }
 

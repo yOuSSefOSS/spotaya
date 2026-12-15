@@ -45,7 +45,13 @@ export function countPendingOfficialMediaUpdates(input: {
       const existing = prod.variants.find((v) => matchOfficialColorway(spec, v)?.key === cw.key);
       if (!existing) {
         pending += 1;
-      } else if (!existing.imageUrl || !existing.active) {
+      } else if (
+        !existing.imageUrl ||
+        !existing.active ||
+        (cw.photos.length > 1 &&
+          existing.imageUrl.startsWith("/images/products/") &&
+          (!existing.galleryUrls || existing.galleryUrls.length === 0))
+      ) {
         pending += 1;
       }
     }
@@ -127,7 +133,14 @@ export async function syncOfficialCatalogMedia(db: DB): Promise<OfficialMediaSyn
 
         if (existing) {
           matchedVariantIds.add(existing.id);
+          const existingGallery = Array.isArray(existing.galleryUrls) ? existing.galleryUrls : [];
           const nextImage = existing.imageUrl ?? cw.photos[0];
+          const nextGallery =
+            existingGallery.length > 0
+              ? existingGallery
+              : nextImage.startsWith("/images/products/")
+                ? cw.photos.slice(1)
+                : [];
           const nextName =
             spec.category === "tables" && existing.name.trim().toLowerCase() === "standard"
               ? cw.name
@@ -141,6 +154,7 @@ export async function syncOfficialCatalogMedia(db: DB): Promise<OfficialMediaSyn
 
           if (
             nextImage !== existing.imageUrl ||
+            JSON.stringify(nextGallery) !== JSON.stringify(existingGallery) ||
             nextName !== existing.name ||
             nextHex !== existing.colorHex ||
             nextAccent !== existing.accentHex ||
@@ -156,6 +170,7 @@ export async function syncOfficialCatalogMedia(db: DB): Promise<OfficialMediaSyn
                 accentHex: nextAccent,
                 pattern: nextPattern,
                 imageUrl: nextImage,
+                galleryUrls: nextGallery,
                 active: true,
                 sortOrder: i,
               })
@@ -174,6 +189,7 @@ export async function syncOfficialCatalogMedia(db: DB): Promise<OfficialMediaSyn
             sku: `${skuBase}-${skuColor}`,
             stock: cw.defaultStock,
             imageUrl: cw.photos[0],
+            galleryUrls: cw.photos.slice(1),
             active: true,
             sortOrder: i,
           });

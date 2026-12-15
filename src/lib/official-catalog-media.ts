@@ -241,28 +241,44 @@ export function matchOfficialColorway(
 
 /**
  * Resolves the exact ordered gallery photos for a specific (product, variant) colorway.
- * Guarantees color isolation: switching from Black to Beige shows ONLY Beige's angles + carry bag,
- * never leaking another colorway's official photos.
+ * - First honors explicit per-colorway `variant.galleryUrls` saved via `/admin/products`
+ *   (strictly preserving admin order & deletions, never re-injecting removed angles).
+ * - Falls back cleanly to official studio photos when a colorway has not been customized yet.
+ * - Guarantees strict color isolation: switching from Black to Beige shows ONLY Beige's photos.
  */
 export function getVariantGalleryPhotos(
   product: Pick<Product, "slug" | "category" | "tier" | "imageUrl" | "galleryUrls">,
-  variant: Pick<ProductVariant, "name" | "pattern" | "imageUrl"> | null | undefined,
+  variant:
+    | (Pick<ProductVariant, "name" | "pattern" | "imageUrl"> & { galleryUrls?: string[] | null })
+    | null
+    | undefined,
 ): string[] {
   const photos: string[] = [];
   const pushUnique = (url: string | null | undefined) => {
-    if (url && !photos.includes(url)) photos.push(url);
+    const clean = url?.trim();
+    if (clean && !photos.includes(clean)) photos.push(clean);
   };
 
-  const spec = findOfficialProductSpec(product);
-  const matchedColorway = spec && variant ? matchOfficialColorway(spec, variant) : null;
+  const explicitVariantGallery = Array.isArray(variant?.galleryUrls)
+    ? variant.galleryUrls.map((u) => u.trim()).filter(Boolean)
+    : [];
 
-  if (variant?.imageUrl && !variant.imageUrl.startsWith("/images/products/")) {
-    // Custom admin-uploaded photo for this variant takes priority
-    pushUnique(variant.imageUrl);
-  } else if (matchedColorway) {
-    for (const url of matchedColorway.photos) pushUnique(url);
-  } else if (variant?.imageUrl) {
-    pushUnique(variant.imageUrl);
+  if (explicitVariantGallery.length > 0) {
+    // Explicit admin-curated per-color gallery takes strict precedence
+    pushUnique(variant?.imageUrl);
+    for (const url of explicitVariantGallery) pushUnique(url);
+  } else {
+    const spec = findOfficialProductSpec(product);
+    const matchedColorway = spec && variant ? matchOfficialColorway(spec, variant) : null;
+
+    if (variant?.imageUrl && !variant.imageUrl.startsWith("/images/products/")) {
+      // Custom admin-uploaded single photo for this variant
+      pushUnique(variant.imageUrl);
+    } else if (matchedColorway) {
+      for (const url of matchedColorway.photos) pushUnique(url);
+    } else if (variant?.imageUrl) {
+      pushUnique(variant.imageUrl);
+    }
   }
 
   // Append custom product-level gallery photos without leaking other official colorways
@@ -311,10 +327,25 @@ export function enrichProductWithOfficialMedia<
   if (!spec) return product;
 
   const enrichedVariants = product.variants.map((v) => {
-    if (v.imageUrl) return v;
+    const existingGallery = Array.isArray(v.galleryUrls) ? v.galleryUrls : [];
     const matched = matchOfficialColorway(spec, v);
-    if (!matched) return v;
-    return { ...v, imageUrl: matched.photos[0] ?? v.imageUrl };
+    if (v.imageUrl && existingGallery.length > 0) {
+      return { ...v, galleryUrls: existingGallery };
+    }
+    if (!v.imageUrl && matched) {
+      return {
+        ...v,
+        imageUrl: matched.photos[0] ?? v.imageUrl,
+        galleryUrls: existingGallery.length > 0 ? existingGallery : matched.photos.slice(1),
+      };
+    }
+    if (v.imageUrl && v.imageUrl.startsWith("/images/products/") && existingGallery.length === 0 && matched) {
+      return {
+        ...v,
+        galleryUrls: matched.photos.slice(1),
+      };
+    }
+    return { ...v, galleryUrls: existingGallery };
   });
 
   const firstVariantImage = enrichedVariants.find((v) => v.active && v.imageUrl)?.imageUrl ?? null;

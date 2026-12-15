@@ -41,6 +41,7 @@ type SeedProduct = Omit<typeof products.$inferInsert, "id"> & {
     pattern: "solid" | "leaf";
     stock: number;
     imageUrl?: string | null;
+    galleryUrls?: string[];
   }>;
 };
 
@@ -71,9 +72,28 @@ const SEED_PRODUCTS: SeedProduct[] = [
     featured: true,
     sortOrder: 1,
     variants: [
-      { ...COLORS.black, stock: 40, imageUrl: "/images/products/everyday-black-1.webp" },
-      { ...COLORS.beige, stock: 40, imageUrl: "/images/products/everyday-beige-1.webp" },
-      { ...COLORS.leaf, stock: 35, imageUrl: "/images/products/everyday-leaf-1.webp" },
+      {
+        ...COLORS.black,
+        stock: 40,
+        imageUrl: "/images/products/everyday-black-1.webp",
+        galleryUrls: [
+          "/images/products/everyday-black-2.webp",
+          "/images/products/everyday-black-3.webp",
+          "/images/products/everyday-carry-bag.webp",
+        ],
+      },
+      {
+        ...COLORS.beige,
+        stock: 40,
+        imageUrl: "/images/products/everyday-beige-1.webp",
+        galleryUrls: ["/images/products/everyday-carry-bag.webp"],
+      },
+      {
+        ...COLORS.leaf,
+        stock: 35,
+        imageUrl: "/images/products/everyday-leaf-1.webp",
+        galleryUrls: ["/images/products/everyday-carry-bag.webp"],
+      },
     ],
   },
   {
@@ -103,10 +123,30 @@ const SEED_PRODUCTS: SeedProduct[] = [
     featured: true,
     sortOrder: 2,
     variants: [
-      { ...COLORS.forest, stock: 25, imageUrl: "/images/products/pro-forest-green-1.webp" },
-      { ...COLORS.black, stock: 25, imageUrl: "/images/products/pro-black-1.webp" },
-      { ...COLORS.olive, stock: 25, imageUrl: "/images/products/pro-olive-green-1.webp" },
-      { ...COLORS.sandBeige, stock: 25, imageUrl: "/images/products/pro-sand-beige-1.webp" },
+      {
+        ...COLORS.forest,
+        stock: 25,
+        imageUrl: "/images/products/pro-forest-green-1.webp",
+        galleryUrls: ["/images/products/pro-carry-bag.webp"],
+      },
+      {
+        ...COLORS.black,
+        stock: 25,
+        imageUrl: "/images/products/pro-black-1.webp",
+        galleryUrls: ["/images/products/pro-carry-bag.webp"],
+      },
+      {
+        ...COLORS.olive,
+        stock: 25,
+        imageUrl: "/images/products/pro-olive-green-1.webp",
+        galleryUrls: ["/images/products/pro-carry-bag.webp"],
+      },
+      {
+        ...COLORS.sandBeige,
+        stock: 25,
+        imageUrl: "/images/products/pro-sand-beige-1.webp",
+        galleryUrls: ["/images/products/pro-carry-bag.webp"],
+      },
     ],
   },
   {
@@ -143,6 +183,12 @@ const SEED_PRODUCTS: SeedProduct[] = [
         pattern: "solid",
         stock: 30,
         imageUrl: "/images/products/table-sand-1.webp",
+        galleryUrls: [
+          "/images/products/table-sand-2.webp",
+          "/images/products/table-sand-3.webp",
+          "/images/products/table-sand-4.webp",
+          "/images/products/table-sand-5.webp",
+        ],
       },
     ],
   },
@@ -315,6 +361,7 @@ export async function seed(db: DB): Promise<void> {
           pattern: v.pattern,
           stock: v.stock,
           imageUrl: v.imageUrl ?? null,
+          galleryUrls: v.galleryUrls ?? [],
           sku: `${p.slug.toUpperCase().slice(0, 12)}-${v.name.toUpperCase().replace(/\s+/g, "")}`,
           sortOrder: i,
         })),

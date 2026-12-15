@@ -177,6 +177,7 @@ export const variantInputSchema = z.object({
     .transform((v) => (v === "" ? null : v)),
   stock: z.number().int().min(0).max(100000),
   imageUrl: safeImageUrlSchema,
+  galleryUrls: safeGalleryUrlsSchema.default([]),
   active: z.boolean().default(true),
   sortOrder: z.number().int().min(0).max(999).default(0),
 });
@@ -200,6 +201,7 @@ export const variantPatchSchema = z.object({
     .transform((v) => (v === "" ? null : v)),
   stock: z.number().int().min(0).max(100000).optional(),
   imageUrl: safeImageUrlSchema,
+  galleryUrls: safeGalleryUrlsSchema.optional(),
   active: z.boolean().optional(),
   sortOrder: z.number().int().min(0).max(999).optional(),
 });

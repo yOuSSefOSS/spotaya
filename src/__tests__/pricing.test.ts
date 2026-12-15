@@ -31,8 +31,8 @@ const baseProducts: ProductWithVariants[] = [
     createdAt: now,
     updatedAt: now,
     variants: [
-      { id: 101, productId: 1, name: "Beige", colorHex: "#D9C8A9", accentHex: null, pattern: "solid", sku: "E-B", stock: 5, imageUrl: null, active: true, sortOrder: 0 },
-      { id: 102, productId: 1, name: "Navy", colorHex: "#22304A", accentHex: null, pattern: "solid", sku: "E-N", stock: 5, imageUrl: null, active: true, sortOrder: 1 },
+      { id: 101, productId: 1, name: "Beige", colorHex: "#D9C8A9", accentHex: null, pattern: "solid", sku: "E-B", stock: 5, imageUrl: null, galleryUrls: [], active: true, sortOrder: 0 },
+      { id: 102, productId: 1, name: "Navy", colorHex: "#22304A", accentHex: null, pattern: "solid", sku: "E-N", stock: 5, imageUrl: null, galleryUrls: [], active: true, sortOrder: 1 },
     ],
   },
   {
@@ -60,7 +60,7 @@ const baseProducts: ProductWithVariants[] = [
     createdAt: now,
     updatedAt: now,
     variants: [
-      { id: 201, productId: 2, name: "Standard", colorHex: "#BFA27A", accentHex: null, pattern: "solid", sku: "T-S", stock: 10, imageUrl: null, active: true, sortOrder: 0 },
+      { id: 201, productId: 2, name: "Standard", colorHex: "#BFA27A", accentHex: null, pattern: "solid", sku: "T-S", stock: 10, imageUrl: null, galleryUrls: [], active: true, sortOrder: 0 },
     ],
   },
   {
@@ -88,7 +88,7 @@ const baseProducts: ProductWithVariants[] = [
     createdAt: now,
     updatedAt: now,
     variants: [
-      { id: 301, productId: 3, name: "Standard", colorHex: "#C88A36", accentHex: null, pattern: "solid", sku: "G-1", stock: 10, imageUrl: null, active: true, sortOrder: 0 },
+      { id: 301, productId: 3, name: "Standard", colorHex: "#C88A36", accentHex: null, pattern: "solid", sku: "G-1", stock: 10, imageUrl: null, galleryUrls: [], active: true, sortOrder: 0 },
     ],
   },
   {
@@ -116,7 +116,7 @@ const baseProducts: ProductWithVariants[] = [
     createdAt: now,
     updatedAt: now,
     variants: [
-      { id: 401, productId: 4, name: "Standard", colorHex: "#7A3E2B", accentHex: null, pattern: "solid", sku: "G-2", stock: 10, imageUrl: null, active: true, sortOrder: 0 },
+      { id: 401, productId: 4, name: "Standard", colorHex: "#7A3E2B", accentHex: null, pattern: "solid", sku: "G-2", stock: 10, imageUrl: null, galleryUrls: [], active: true, sortOrder: 0 },
     ],
   },
   {
@@ -144,7 +144,7 @@ const baseProducts: ProductWithVariants[] = [
     createdAt: now,
     updatedAt: now,
     variants: [
-      { id: 501, productId: 5, name: "Standard", colorHex: "#1F1F1F", accentHex: "#FCAC09", pattern: "solid", sku: "ORG", stock: 3, imageUrl: null, active: true, sortOrder: 0 },
+      { id: 501, productId: 5, name: "Standard", colorHex: "#1F1F1F", accentHex: "#FCAC09", pattern: "solid", sku: "ORG", stock: 3, imageUrl: null, galleryUrls: [], active: true, sortOrder: 0 },
     ],
   },
 ];

@@ -17,6 +17,7 @@ import {
   OFFICIAL_HERO_IMAGES,
   OFFICIAL_PRODUCT_SPECS,
 } from "@/lib/official-catalog-media";
+import { variantInputSchema, variantPatchSchema } from "@/lib/validation";
 
 describe("official customer product media & color-isolated galleries", () => {
   it("resolves every official product/color photo set without leaking across colors", () => {
@@ -108,6 +109,89 @@ describe("official customer product media & color-isolated galleries", () => {
         imageUrl: "/api/uploads/1795998761490-ff89278a7b04.webp",
       }),
     ).toEqual(["/api/uploads/1795998761490-ff89278a7b04.webp"]);
+
+    // Explicit multi-photo galleryUrls preserves exact admin order across custom + official URLs
+    expect(
+      getVariantGalleryPhotos(everyday, {
+        name: "Black",
+        pattern: "solid",
+        imageUrl: "/api/uploads/1795998761490-a.webp",
+        galleryUrls: [
+          "/api/uploads/1795998761490-b.webp",
+          "/images/products/everyday-black-2.webp",
+          "/api/uploads/1795998761490-a.webp", // duplicate should dedupe
+        ],
+      }),
+    ).toEqual([
+      "/api/uploads/1795998761490-a.webp",
+      "/api/uploads/1795998761490-b.webp",
+      "/images/products/everyday-black-2.webp",
+    ]);
+
+    // Trimming an official colorway down to 1 photo via self-marker [mainUrl] stays strictly 1 photo
+    expect(
+      getVariantGalleryPhotos(everyday, {
+        name: "Black",
+        pattern: "solid",
+        imageUrl: "/images/products/everyday-black-2.webp",
+        galleryUrls: ["/images/products/everyday-black-2.webp"],
+      }),
+    ).toEqual(["/images/products/everyday-black-2.webp"]);
+
+    // Official colorway with reordered explicit galleryUrls honors admin order instead of official default
+    expect(
+      getVariantGalleryPhotos(everyday, {
+        name: "Black",
+        pattern: "solid",
+        imageUrl: "/images/products/everyday-black-3.webp",
+        galleryUrls: ["/images/products/everyday-black-1.webp"],
+      }),
+    ).toEqual([
+      "/images/products/everyday-black-3.webp",
+      "/images/products/everyday-black-1.webp",
+    ]);
+  });
+
+  it("validates variant galleryUrls in variantInputSchema and preserves undefined on partial PATCH", () => {
+    const createDefault = variantInputSchema.parse({
+      name: "Desert Sand",
+      colorHex: "#D9C8A9",
+      pattern: "solid",
+      stock: 8,
+    });
+    expect(createDefault.galleryUrls).toEqual([]);
+
+    const createMulti = variantInputSchema.parse({
+      name: "Desert Sand",
+      colorHex: "#D9C8A9",
+      pattern: "solid",
+      stock: 8,
+      imageUrl: "/api/uploads/1795998761490-1.webp",
+      galleryUrls: [
+        "/api/uploads/1795998761490-2.webp",
+        "https://cdn.example.com/sand-side.webp",
+      ],
+    });
+    expect(createMulti.galleryUrls).toEqual([
+      "/api/uploads/1795998761490-2.webp",
+      "https://cdn.example.com/sand-side.webp",
+    ]);
+
+    // Partial stock PATCH must NOT overwrite galleryUrls with []
+    const stockOnlyPatch = variantPatchSchema.parse({ stock: 12 });
+    expect(stockOnlyPatch.galleryUrls).toBeUndefined();
+
+    // Unsafe URLs and >10 photos are rejected
+    expect(
+      variantPatchSchema.safeParse({
+        galleryUrls: ["javascript:alert(1)"],
+      }).success,
+    ).toBe(false);
+    expect(
+      variantPatchSchema.safeParse({
+        galleryUrls: Array.from({ length: 11 }, (_, i) => `/api/uploads/1795998761490-${i}.webp`),
+      }).success,
+    ).toBe(false);
   });
 
   it("ensures every official WebP asset and paired thumbnail exists in public/images", () => {
@@ -219,6 +303,15 @@ describe("idempotent official catalog media DB sync (legacy Supabase upgrade)", 
       "Black",
       "Beige",
       "Leaf Print",
+    ]);
+    // Official sync persists variant galleryUrls alongside imageUrl
+    expect(evAfter.variants.find((v) => v.name === "Black")?.galleryUrls).toEqual([
+      "/images/products/everyday-black-2.webp",
+      "/images/products/everyday-black-3.webp",
+      "/images/products/everyday-carry-bag.webp",
+    ]);
+    expect(evAfter.variants.find((v) => v.name === "Beige")?.galleryUrls).toEqual([
+      "/images/products/everyday-carry-bag.webp",
     ]);
 
     // Pending count drops to 0 and second run is a pure no-op

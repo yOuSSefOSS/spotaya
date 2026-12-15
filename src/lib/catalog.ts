@@ -78,8 +78,12 @@ async function queryAllProductsWithVariants(
   const variantsByProduct = new Map<number, typeof varRows>();
   for (const v of varRows) {
     if (opts?.activeOnly && !v.active) continue;
+    const normalized = {
+      ...v,
+      galleryUrls: Array.isArray(v.galleryUrls) ? v.galleryUrls : [],
+    };
     const list = variantsByProduct.get(v.productId) ?? [];
-    list.push(v);
+    list.push(normalized);
     variantsByProduct.set(v.productId, list);
   }
 
@@ -114,10 +118,14 @@ async function queryProductBySlug(
     .from(productVariants)
     .where(eq(productVariants.productId, prod.id))
     .orderBy(asc(productVariants.sortOrder), asc(productVariants.id));
+  const normalizedVars = vars.map((v) => ({
+    ...v,
+    galleryUrls: Array.isArray(v.galleryUrls) ? v.galleryUrls : [],
+  }));
   const assembled: ProductWithVariants = {
     ...prod,
     galleryUrls: Array.isArray(prod.galleryUrls) ? prod.galleryUrls : [],
-    variants: opts?.activeOnly ? vars.filter((v) => v.active) : vars,
+    variants: opts?.activeOnly ? normalizedVars.filter((v) => v.active) : normalizedVars,
   };
   return opts?.enrichMedia !== false ? enrichProductWithOfficialMedia(assembled) : assembled;
 }

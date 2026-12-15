@@ -88,6 +88,8 @@ export const productVariants = pgTable(
     sku: text("sku"),
     stock: integer("stock").notNull().default(0),
     imageUrl: text("image_url"),
+    /** Optional additional photos for this specific colorway (shown in PDP swipeable gallery). */
+    galleryUrls: jsonb("gallery_urls").$type<string[]>().notNull().default([]),
     active: boolean("active").notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),
   },

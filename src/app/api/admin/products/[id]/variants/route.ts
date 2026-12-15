@@ -50,6 +50,7 @@ export async function POST(
         sku: parsed.data.sku ?? null,
         stock: parsed.data.stock,
         imageUrl: parsed.data.imageUrl ?? null,
+        galleryUrls: parsed.data.galleryUrls ?? [],
         active: parsed.data.active,
         sortOrder: parsed.data.sortOrder,
       })
