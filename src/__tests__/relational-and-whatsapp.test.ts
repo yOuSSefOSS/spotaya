@@ -552,4 +552,28 @@ describe("extended StoreSettings schema safety & i18n parity", () => {
       DEFAULT_SETTINGS.whatsappAdminShippedEn,
     );
   });
+
+  it("validates, trims, and filters blank custom marquee strip items in StoreSettings", () => {
+    const parsed = storeSettingsSchema.parse({
+      ...DEFAULT_SETTINGS,
+      marqueeItemsEn: ["  FAST DELIVERY  ", "", "   ", "CASH ON DELIVERY"],
+      marqueeItemsAr: ["  توصيل سريع ", ""],
+    });
+    expect(parsed.marqueeItemsEn).toEqual(["FAST DELIVERY", "CASH ON DELIVERY"]);
+    expect(parsed.marqueeItemsAr).toEqual(["توصيل سريع"]);
+
+    const defaults = storeSettingsSchema.parse({
+      ...DEFAULT_SETTINGS,
+      marqueeItemsEn: undefined,
+      marqueeItemsAr: undefined,
+    });
+    expect(defaults.marqueeItemsEn).toEqual([]);
+    expect(defaults.marqueeItemsAr).toEqual([]);
+
+    const tooMany = storeSettingsSchema.safeParse({
+      ...DEFAULT_SETTINGS,
+      marqueeItemsEn: Array.from({ length: 21 }, (_, i) => `Item ${i}`),
+    });
+    expect(tooMany.success).toBe(false);
+  });
 });

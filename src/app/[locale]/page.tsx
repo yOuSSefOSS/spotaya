@@ -332,6 +332,7 @@ export default async function HomePage(props: PageProps<"/[locale]">) {
         {settings.showMarqueeTicker !== false && (
           <MarqueeTicker
             locale={locale}
+            customItems={locale === "ar" ? settings.marqueeItemsAr : settings.marqueeItemsEn}
             autoDiscountPercent={settings.autoDiscountPercent}
             autoDiscountThreshold={formatMoney(settings.autoDiscountThreshold, locale)}
             freeGameEnabled={settings.freeGameEnabled}

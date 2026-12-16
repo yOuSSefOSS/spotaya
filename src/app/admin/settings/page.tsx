@@ -2,7 +2,13 @@ import { redirect } from "next/navigation";
 import { SettingsManager } from "@/components/admin/SettingsManager";
 import { countLegacySeededArabicItems } from "@/db/arabic-copy-upgrade";
 import { isAdminAuthenticated } from "@/lib/admin-auth";
-import { getAllProductsWithVariants, getBundles, getStoreSettings } from "@/lib/catalog";
+import {
+  getAllProductsWithVariants,
+  getBundles,
+  getGovernorates,
+  getShippingCoverageCopy,
+  getStoreSettings,
+} from "@/lib/catalog";
 import { deriveCatalogMeta } from "@/lib/catalog-relations";
 
 export default async function AdminSettingsPage() {
@@ -10,11 +16,10 @@ export default async function AdminSettingsPage() {
     redirect("/admin/login");
   }
 
-  const [settings, products, bundles] = await Promise.all([
-    getStoreSettings(undefined, { fresh: true }),
-    getAllProductsWithVariants({ activeOnly: false, includeGiftOnly: true, fresh: true }),
-    getBundles({ activeOnly: false, fresh: true }),
-  ]);
+  const settings = await getStoreSettings(undefined, { fresh: true });
+  const products = await getAllProductsWithVariants({ activeOnly: false, includeGiftOnly: true, fresh: true });
+  const bundles = await getBundles({ activeOnly: false, fresh: true });
+  const activeGovs = await getGovernorates({ activeOnly: true, fresh: true });
 
   const catalogMeta = deriveCatalogMeta(products, bundles, settings);
   const giftProducts = products
@@ -40,6 +45,10 @@ export default async function AdminSettingsPage() {
       initialSettings={settings}
       giftProducts={giftProducts}
       legacyArabicCount={legacyArabicCount}
+      shippingCoverage={{
+        en: getShippingCoverageCopy(activeGovs, "en").marqueeText,
+        ar: getShippingCoverageCopy(activeGovs, "ar").marqueeText,
+      }}
       sampleCatalogNames={{
         bundleName: catalogMeta.organizerBundleName,
         chairName: catalogMeta.everydayChairName,

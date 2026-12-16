@@ -1,17 +1,6 @@
 import type { Locale } from "@/i18n/config";
 
-export function MarqueeTicker({
-  locale,
-  autoDiscountPercent,
-  autoDiscountThreshold,
-  freeGameEnabled = true,
-  trunkOrganizerEnabled = true,
-  organizerBundleName = "Squad Trunk Kit",
-  organizerProductName = "Trunk Organizer Box",
-  freeShippingThresholdText,
-  paymentText,
-  shippingCoverageText,
-}: {
+export type MarqueeDefaultsInput = {
   locale: Locale;
   autoDiscountPercent: number;
   autoDiscountThreshold: string;
@@ -22,39 +11,68 @@ export function MarqueeTicker({
   freeShippingThresholdText?: string | null;
   paymentText?: string;
   shippingCoverageText?: string;
+};
+
+/** Builds the automatic moving-strip items derived from live pricing, gifts, payments & shipping settings. */
+export function buildDefaultMarqueeItems({
+  locale,
+  autoDiscountPercent,
+  autoDiscountThreshold,
+  freeGameEnabled = true,
+  trunkOrganizerEnabled = true,
+  organizerBundleName = "Squad Trunk Kit",
+  organizerProductName = "Trunk Organizer Box",
+  freeShippingThresholdText,
+  paymentText,
+  shippingCoverageText,
+}: MarqueeDefaultsInput): string[] {
+  return locale === "ar"
+    ? [
+        "اركن · افتح الشنطة · افرد · عيش القعدة",
+        ...(autoDiscountPercent > 0
+          ? [`خصم ${autoDiscountPercent}% تلقائي على أي أوردر فوق ${autoDiscountThreshold}`]
+          : []),
+        ...(freeShippingThresholdText
+          ? [`شحن مجاني للأوردرات من أول ${freeShippingThresholdText}`]
+          : []),
+        ...(freeGameEnabled ? ["أي باندل معاه لعبة كروت هدية"] : []),
+        ...(trunkOrganizerEnabled
+          ? [`${organizerBundleName} معاه ${organizerProductName} هدية`]
+          : []),
+        paymentText || "الدفع عند الاستلام أو InstaPay",
+        shippingCoverageText || "توصيل لمحافظات شمال مصر",
+      ]
+    : [
+        "PARK · POP THE TRUNK · UNFOLD · HANG OUT",
+        ...(autoDiscountPercent > 0
+          ? [`AUTO ${autoDiscountPercent}% OFF OVER ${autoDiscountThreshold}`]
+          : []),
+        ...(freeShippingThresholdText
+          ? [`FREE SHIPPING FROM ${freeShippingThresholdText}`]
+          : []),
+        ...(freeGameEnabled ? ["EVERY BUNDLE UNLOCKS A FREE PARTY GAME"] : []),
+        ...(trunkOrganizerEnabled
+          ? [`${organizerBundleName.toUpperCase()} UNLOCKS FREE ${organizerProductName.toUpperCase()}`]
+          : []),
+        (paymentText || "CASH ON DELIVERY & INSTAPAY").toUpperCase(),
+        shippingCoverageText || "DELIVERING ACROSS NORTH EGYPT",
+      ];
+}
+
+export function MarqueeTicker({
+  customItems,
+  ...defaultsInput
+}: MarqueeDefaultsInput & {
+  /** Optional admin-customized strip phrases; when non-empty, replaces the auto-generated items. */
+  customItems?: string[];
 }) {
-  const items: string[] =
-    locale === "ar"
-      ? [
-          "اركن · افتح الشنطة · افرد · عيش القعدة",
-          ...(autoDiscountPercent > 0
-            ? [`خصم ${autoDiscountPercent}% تلقائي على أي أوردر فوق ${autoDiscountThreshold}`]
-            : []),
-          ...(freeShippingThresholdText
-            ? [`شحن مجاني للأوردرات من أول ${freeShippingThresholdText}`]
-            : []),
-          ...(freeGameEnabled ? ["أي باندل معاه لعبة كروت هدية"] : []),
-          ...(trunkOrganizerEnabled
-            ? [`${organizerBundleName} معاه ${organizerProductName} هدية`]
-            : []),
-          paymentText || "الدفع عند الاستلام أو InstaPay",
-          shippingCoverageText || "توصيل لمحافظات شمال مصر",
-        ]
-      : [
-          "PARK · POP THE TRUNK · UNFOLD · HANG OUT",
-          ...(autoDiscountPercent > 0
-            ? [`AUTO ${autoDiscountPercent}% OFF OVER ${autoDiscountThreshold}`]
-            : []),
-          ...(freeShippingThresholdText
-            ? [`FREE SHIPPING FROM ${freeShippingThresholdText}`]
-            : []),
-          ...(freeGameEnabled ? ["EVERY BUNDLE UNLOCKS A FREE PARTY GAME"] : []),
-          ...(trunkOrganizerEnabled
-            ? [`${organizerBundleName.toUpperCase()} UNLOCKS FREE ${organizerProductName.toUpperCase()}`]
-            : []),
-          (paymentText || "CASH ON DELIVERY & INSTAPAY").toUpperCase(),
-          shippingCoverageText || "DELIVERING ACROSS NORTH EGYPT",
-        ];
+  const cleanedCustom = Array.isArray(customItems)
+    ? customItems.map((s) => s.trim()).filter(Boolean)
+    : [];
+  const items =
+    cleanedCustom.length > 0 ? cleanedCustom : buildDefaultMarqueeItems(defaultsInput);
+
+  if (items.length === 0) return null;
 
   const renderSequence = (keyPrefix: string) =>
     items.map((text, idx) => (

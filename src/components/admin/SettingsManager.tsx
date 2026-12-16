@@ -2,8 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
+import { buildDefaultMarqueeItems } from "@/components/motion/MarqueeTicker";
 import type { Season, StoreSettings, ThemeMode } from "@/db/schema";
 import type { Locale } from "@/i18n/config";
+import { formatMoney } from "@/lib/format";
 import { DEFAULT_SETTINGS } from "@/lib/settings-defaults";
 import {
   buildSamplePreviewVars,
@@ -162,11 +164,13 @@ export function SettingsManager({
   initialSettings,
   giftProducts = [],
   legacyArabicCount = 0,
+  shippingCoverage,
   sampleCatalogNames,
 }: {
   initialSettings: StoreSettings;
   giftProducts?: GiftProductOption[];
   legacyArabicCount?: number;
+  shippingCoverage?: { en: string; ar: string };
   sampleCatalogNames?: SampleCatalogNames;
 }) {
   const router = useRouter();
@@ -200,6 +204,93 @@ export function SettingsManager({
     () => renderWhatsAppTemplate(activePreviewTemplate, sampleVars),
     [activePreviewTemplate, sampleVars],
   );
+
+  // Auto-generated moving-strip phrases (used as fallback when custom lists are empty & for 1-click "Load Auto Items")
+  const autoMarqueeEn = useMemo(
+    () =>
+      buildDefaultMarqueeItems({
+        locale: "en",
+        autoDiscountPercent: form.autoDiscountPercent,
+        autoDiscountThreshold: formatMoney(form.autoDiscountThreshold, "en"),
+        freeGameEnabled: form.freeGameEnabled,
+        trunkOrganizerEnabled: form.trunkOrganizerEnabled,
+        organizerBundleName: sampleCatalogNames?.bundleName || "Squad Trunk Kit",
+        organizerProductName: sampleCatalogNames?.organizerName || "Trunk Organizer Box",
+        freeShippingThresholdText:
+          form.freeShippingThreshold > 0 ? formatMoney(form.freeShippingThreshold, "en") : null,
+        paymentText:
+          form.codEnabled && form.instapayEnabled
+            ? "Cash on Delivery & InstaPay"
+            : form.instapayEnabled
+              ? "InstaPay"
+              : "Cash on Delivery",
+        shippingCoverageText: shippingCoverage?.en,
+      }),
+    [form, sampleCatalogNames, shippingCoverage],
+  );
+
+  const autoMarqueeAr = useMemo(
+    () =>
+      buildDefaultMarqueeItems({
+        locale: "ar",
+        autoDiscountPercent: form.autoDiscountPercent,
+        autoDiscountThreshold: formatMoney(form.autoDiscountThreshold, "ar"),
+        freeGameEnabled: form.freeGameEnabled,
+        trunkOrganizerEnabled: form.trunkOrganizerEnabled,
+        organizerBundleName: sampleCatalogNames?.bundleName || "Squad Trunk Kit",
+        organizerProductName: sampleCatalogNames?.organizerName || "Trunk Organizer Box",
+        freeShippingThresholdText:
+          form.freeShippingThreshold > 0 ? formatMoney(form.freeShippingThreshold, "ar") : null,
+        paymentText:
+          form.codEnabled && form.instapayEnabled
+            ? "الدفع عند الاستلام أو InstaPay"
+            : form.instapayEnabled
+              ? "InstaPay"
+              : "الدفع عند الاستلام",
+        shippingCoverageText: shippingCoverage?.ar,
+      }),
+    [form, sampleCatalogNames, shippingCoverage],
+  );
+
+  const marqueeEnList = Array.isArray(form.marqueeItemsEn) ? form.marqueeItemsEn : [];
+  const marqueeArList = Array.isArray(form.marqueeItemsAr) ? form.marqueeItemsAr : [];
+
+  const updateMarqueeItem = (lang: "en" | "ar", index: number, value: string) => {
+    const key = lang === "ar" ? "marqueeItemsAr" : "marqueeItemsEn";
+    setForm((prev) => {
+      const current = Array.isArray(prev[key]) ? [...prev[key]] : [];
+      current[index] = value;
+      return { ...prev, [key]: current };
+    });
+  };
+
+  const moveMarqueeItem = (lang: "en" | "ar", index: number, dir: -1 | 1) => {
+    const key = lang === "ar" ? "marqueeItemsAr" : "marqueeItemsEn";
+    setForm((prev) => {
+      const current = Array.isArray(prev[key]) ? [...prev[key]] : [];
+      const target = index + dir;
+      if (target < 0 || target >= current.length) return prev;
+      [current[index], current[target]] = [current[target], current[index]];
+      return { ...prev, [key]: current };
+    });
+  };
+
+  const removeMarqueeItem = (lang: "en" | "ar", index: number) => {
+    const key = lang === "ar" ? "marqueeItemsAr" : "marqueeItemsEn";
+    setForm((prev) => {
+      const current = Array.isArray(prev[key]) ? [...prev[key]] : [];
+      return { ...prev, [key]: current.filter((_, i) => i !== index) };
+    });
+  };
+
+  const addMarqueeItem = (lang: "en" | "ar") => {
+    const key = lang === "ar" ? "marqueeItemsAr" : "marqueeItemsEn";
+    setForm((prev) => {
+      const current = Array.isArray(prev[key]) ? [...prev[key]] : [];
+      if (current.length >= 20) return prev;
+      return { ...prev, [key]: [...current, ""] };
+    });
+  };
 
   const insertCommandToken = (token: string) => {
     const key = focusedField;
@@ -964,6 +1055,234 @@ export function SettingsManager({
                 checked={form.showSocialStrip}
                 onChange={(v) => setForm({ ...form, showSocialStrip: v })}
               />
+            </div>
+          </section>
+
+          {/* Custom Moving Strip (Marquee Ticker) Editor */}
+          <section className="surface-card rounded-3xl p-6 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-xs font-extrabold uppercase tracking-[0.14em] text-ink-muted">
+                    Moving Strip Phrases (Marquee)
+                  </h2>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                      marqueeEnList.some((s) => s.trim()) || marqueeArList.some((s) => s.trim())
+                        ? "bg-ochre/20 text-ochre-dark"
+                        : "bg-pine/15 text-pine-text"
+                    }`}
+                  >
+                    {marqueeEnList.some((s) => s.trim()) || marqueeArList.some((s) => s.trim())
+                      ? "Custom"
+                      : "Auto"}
+                  </span>
+                </div>
+                <p className="text-xs text-ink-muted">
+                  Customize every phrase scrolling in the strip under the hero (EN &amp; AR). Leave a language empty to auto-generate from your live discount, shipping, gifts &amp; payment settings.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setForm((prev) => ({
+                      ...prev,
+                      marqueeItemsEn: [...autoMarqueeEn],
+                      marqueeItemsAr: [...autoMarqueeAr],
+                    }))
+                  }
+                  className="rounded-full border border-pine/40 bg-pine/10 px-3.5 py-1.5 text-[11px] font-bold text-pine-text hover:bg-pine hover:text-white transition-colors"
+                >
+                  Load Current Auto Items
+                </button>
+                {(marqueeEnList.length > 0 || marqueeArList.length > 0) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm((prev) => ({
+                        ...prev,
+                        marqueeItemsEn: [],
+                        marqueeItemsAr: [],
+                      }))
+                    }
+                    className="rounded-full border border-line bg-canvas px-3.5 py-1.5 text-[11px] font-bold text-ink-muted hover:text-ink transition-colors"
+                  >
+                    Reset to Auto
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {!form.showMarqueeTicker && (
+              <p className="rounded-2xl border border-ochre/35 bg-ochre/10 px-3.5 py-2 text-xs font-semibold text-ochre-dark">
+                The moving strip is currently hidden — turn on &ldquo;Scrolling Ticker Strip (Marquee)&rdquo; above to show it on the homepage.
+              </p>
+            )}
+
+            <div className="grid gap-5 lg:grid-cols-2">
+              {/* English Items */}
+              <div className="rounded-2xl border border-line bg-canvas/55 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-ink">
+                    English Strip Items ({marqueeEnList.filter((s) => s.trim()).length}/20)
+                  </span>
+                  <button
+                    type="button"
+                    disabled={marqueeEnList.length >= 20}
+                    onClick={() => addMarqueeItem("en")}
+                    className="rounded-full border border-pine/40 bg-pine/10 px-3 py-1 text-[11px] font-bold text-pine-text hover:bg-pine hover:text-white transition-colors disabled:opacity-45"
+                  >
+                    + Add EN Item
+                  </button>
+                </div>
+
+                {marqueeEnList.length === 0 ? (
+                  <p className="text-[11px] text-ink-muted">
+                    Using auto-generated EN phrases. Click <strong>Load Current Auto Items</strong> to edit them, or <strong>+ Add EN Item</strong> to start fresh.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {marqueeEnList.map((item, idx) => (
+                      <div key={`en-${idx}`} className="flex items-center gap-1.5">
+                        <input
+                          value={item}
+                          maxLength={160}
+                          onChange={(e) => updateMarqueeItem("en", idx, e.target.value)}
+                          placeholder="e.g. FAST 48H DELIVERY ACROSS EGYPT"
+                          className="flex-1 min-w-0 rounded-xl border border-line bg-surface px-3 py-2 text-xs text-ink focus:border-pine focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => moveMarqueeItem("en", idx, -1)}
+                          title="Move up"
+                          className="rounded-lg border border-line bg-surface px-2 py-2 text-[11px] font-bold text-ink-muted hover:text-ink disabled:opacity-30"
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === marqueeEnList.length - 1}
+                          onClick={() => moveMarqueeItem("en", idx, 1)}
+                          title="Move down"
+                          className="rounded-lg border border-line bg-surface px-2 py-2 text-[11px] font-bold text-ink-muted hover:text-ink disabled:opacity-30"
+                        >
+                          ↓
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeMarqueeItem("en", idx)}
+                          title="Remove item"
+                          className="rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] font-bold text-red-500 hover:bg-red-600 hover:text-white transition-colors"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Live EN preview */}
+                <div className="rounded-xl border border-line/80 bg-surface px-3 py-2 space-y-1">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+                    Live EN Preview
+                  </p>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold text-ink-muted">
+                    {(marqueeEnList.map((s) => s.trim()).filter(Boolean).length > 0
+                      ? marqueeEnList.map((s) => s.trim()).filter(Boolean)
+                      : autoMarqueeEn
+                    ).map((text, idx) => (
+                      <span key={`prev-en-${idx}`} className="inline-flex items-center gap-1.5">
+                        <span className="h-1.5 w-1.5 rounded-full bg-ochre shrink-0" />
+                        <span>{text}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Arabic Items */}
+              <div className="rounded-2xl border border-line bg-canvas/55 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-ink">
+                    Arabic Strip Items ({marqueeArList.filter((s) => s.trim()).length}/20)
+                  </span>
+                  <button
+                    type="button"
+                    disabled={marqueeArList.length >= 20}
+                    onClick={() => addMarqueeItem("ar")}
+                    className="rounded-full border border-pine/40 bg-pine/10 px-3 py-1 text-[11px] font-bold text-pine-text hover:bg-pine hover:text-white transition-colors disabled:opacity-45"
+                  >
+                    + Add AR Item
+                  </button>
+                </div>
+
+                {marqueeArList.length === 0 ? (
+                  <p className="text-[11px] text-ink-muted">
+                    Using auto-generated AR phrases. Click <strong>Load Current Auto Items</strong> to edit them, or <strong>+ Add AR Item</strong> to start fresh.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {marqueeArList.map((item, idx) => (
+                      <div key={`ar-${idx}`} className="flex items-center gap-1.5">
+                        <input
+                          dir="rtl"
+                          value={item}
+                          maxLength={160}
+                          onChange={(e) => updateMarqueeItem("ar", idx, e.target.value)}
+                          placeholder="مثلاً: توصيل سريع لكل محافظات مصر"
+                          className="flex-1 min-w-0 rounded-xl border border-line bg-surface px-3 py-2 text-xs text-ink focus:border-pine focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => moveMarqueeItem("ar", idx, -1)}
+                          title="Move up"
+                          className="rounded-lg border border-line bg-surface px-2 py-2 text-[11px] font-bold text-ink-muted hover:text-ink disabled:opacity-30"
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === marqueeArList.length - 1}
+                          onClick={() => moveMarqueeItem("ar", idx, 1)}
+                          title="Move down"
+                          className="rounded-lg border border-line bg-surface px-2 py-2 text-[11px] font-bold text-ink-muted hover:text-ink disabled:opacity-30"
+                        >
+                          ↓
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeMarqueeItem("ar", idx)}
+                          title="Remove item"
+                          className="rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] font-bold text-red-500 hover:bg-red-600 hover:text-white transition-colors"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Live AR preview */}
+                <div className="rounded-xl border border-line/80 bg-surface px-3 py-2 space-y-1">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+                    Live AR Preview
+                  </p>
+                  <div dir="rtl" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold text-ink-muted">
+                    {(marqueeArList.map((s) => s.trim()).filter(Boolean).length > 0
+                      ? marqueeArList.map((s) => s.trim()).filter(Boolean)
+                      : autoMarqueeAr
+                    ).map((text, idx) => (
+                      <span key={`prev-ar-${idx}`} className="inline-flex items-center gap-1.5">
+                        <span className="h-1.5 w-1.5 rounded-full bg-ochre shrink-0" />
+                        <span>{text}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
             </div>
           </section>
 

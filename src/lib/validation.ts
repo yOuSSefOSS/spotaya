@@ -492,6 +492,18 @@ export const storeSettingsSchema = z
     heroCtaEn: z.string().trim().max(60).optional().default(DEFAULT_SETTINGS.heroCtaEn),
     heroCtaAr: z.string().trim().max(60).optional().default(DEFAULT_SETTINGS.heroCtaAr),
     showMarqueeTicker: z.boolean().optional().default(DEFAULT_SETTINGS.showMarqueeTicker),
+    marqueeItemsEn: z
+      .array(z.string().trim().max(160))
+      .max(20)
+      .transform((arr) => arr.filter((s) => s.length > 0))
+      .optional()
+      .default(DEFAULT_SETTINGS.marqueeItemsEn),
+    marqueeItemsAr: z
+      .array(z.string().trim().max(160))
+      .max(20)
+      .transform((arr) => arr.filter((s) => s.length > 0))
+      .optional()
+      .default(DEFAULT_SETTINGS.marqueeItemsAr),
     showHowItWorks: z.boolean().optional().default(DEFAULT_SETTINGS.showHowItWorks),
     showChairComparison: z.boolean().optional().default(DEFAULT_SETTINGS.showChairComparison),
     showDiscountBanner: z.boolean().optional().default(DEFAULT_SETTINGS.showDiscountBanner),

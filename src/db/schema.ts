@@ -323,6 +323,10 @@ export type StoreSettings = {
   heroCtaEn: string;
   heroCtaAr: string;
   showMarqueeTicker: boolean;
+  /** Custom moving-strip items (EN); when empty, auto-generated from live store rules. */
+  marqueeItemsEn: string[];
+  /** Custom moving-strip items (AR); when empty, auto-generated from live store rules. */
+  marqueeItemsAr: string[];
   showHowItWorks: boolean;
   showChairComparison: boolean;
   showDiscountBanner: boolean;

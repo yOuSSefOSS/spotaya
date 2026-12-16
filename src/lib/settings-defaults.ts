@@ -54,6 +54,8 @@ export const DEFAULT_SETTINGS: StoreSettings = {
   heroCtaEn: "",
   heroCtaAr: "",
   showMarqueeTicker: true,
+  marqueeItemsEn: [],
+  marqueeItemsAr: [],
   showHowItWorks: false,
   showChairComparison: true,
   showDiscountBanner: false,
