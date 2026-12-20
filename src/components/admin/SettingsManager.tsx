@@ -1449,9 +1449,12 @@ export function SettingsManager({
             <h2 className="text-xs font-extrabold uppercase tracking-[0.14em] text-ink-muted">
               Discounts, Free Shipping &amp; Inventory Signals
             </h2>
+            <p className="text-xs text-ink-muted">
+              Storewide auto-discount applies to individual products only — each bundle uses its own discount configured in <strong>Bundles</strong>.
+            </p>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <label className="flex flex-col gap-1.5 text-xs font-bold text-ink">
-                <span>Auto-Discount Threshold (EGP, strictly above)</span>
+                <span>Product Auto-Discount Threshold (EGP, strictly above)</span>
                 <input
                   type="number"
                   min={0}

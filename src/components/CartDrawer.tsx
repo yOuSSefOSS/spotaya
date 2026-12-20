@@ -108,10 +108,20 @@ export function CartDrawer({
   }, [drawerOpen, closeDrawer]);
 
   const subtotal = priced?.subtotal ?? 0;
+  const productSubtotal = useMemo(
+    () =>
+      (priced?.lines ?? [])
+        .filter((l) => l.kind === "product" && !l.issue)
+        .reduce((sum, l) => sum + l.lineTotal, 0),
+    [priced],
+  );
   const threshold = priced?.autoDiscountThreshold ?? settings.autoDiscountThreshold;
   const percent = priced?.autoDiscountPercent ?? settings.autoDiscountPercent;
-  const discountUnlocked = subtotal > threshold && percent > 0;
-  const amountNeeded = priced?.amountToAutoDiscount ?? Math.max(0, threshold + 1 - subtotal);
+  const showAutoDiscountBar = percent > 0 && (!priced?.hasAnyBundle || productSubtotal > 0);
+  const discountUnlocked = showAutoDiscountBar && productSubtotal > threshold;
+  const amountNeeded =
+    priced?.amountToAutoDiscount ??
+    (showAutoDiscountBar ? Math.max(0, threshold + 1 - productSubtotal) : 0);
 
   // Compute relevant 1-tap upsell suggestions (not already in cart, prioritized to help hit > 700 EGP)
   const visibleUpsells = useMemo(() => {
@@ -139,7 +149,7 @@ export function CartDrawer({
   if (!drawerOpen) return null;
 
   const progressPct =
-    threshold > 0 ? Math.min(100, Math.round((subtotal / (threshold + 1)) * 100)) : 100;
+    threshold > 0 ? Math.min(100, Math.round((productSubtotal / (threshold + 1)) * 100)) : 100;
 
   const promoMessage = (() => {
     if (!priced || priced.promo.status === "none") return null;
@@ -174,7 +184,7 @@ export function CartDrawer({
     freeShippingThreshold > 0 && subtotal > 0 && subtotal >= freeShippingThreshold;
   const amountToFreeShipping =
     freeShippingThreshold > 0 ? Math.max(0, freeShippingThreshold - subtotal) : 0;
-  const showProgressCard = percent > 0 || freeShippingThreshold > 0 || showGiftSection;
+  const showProgressCard = showAutoDiscountBar || freeShippingThreshold > 0 || showGiftSection;
   const surpriseEnabled = settings.surpriseMeGiftEnabled !== false;
   const chosenExplicitGame =
     freeGameProductId !== null
@@ -250,7 +260,7 @@ export function CartDrawer({
               {/* Auto-Discount + Free Gift Progress Card */}
               {showProgressCard && (
                 <div className="rounded-2xl border border-line bg-canvas p-4 space-y-3.5">
-                  {percent > 0 && (
+                  {showAutoDiscountBar && (
                     <div className="space-y-2">
                       <div className="flex items-center justify-between text-xs font-bold gap-2">
                         <span className={discountUnlocked ? "text-pine-text" : "text-ink"}>

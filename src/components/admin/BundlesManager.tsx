@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { Bundle, BundleSlot, Season } from "@/db/schema";
 import {
   resolveOrganizerProduct,
@@ -11,6 +11,17 @@ import { formatMoney } from "@/lib/format";
 import type { ProductWithVariants } from "@/lib/pricing";
 
 const SEASONS: Season[] = ["core", "winter", "summer"];
+
+type BundleDiscountMode = "none" | "fixed" | "percent" | "custom";
+
+function computeSlotsSeparateTotal(slots: BundleSlot[], productById: Map<number, ProductWithVariants>): number {
+  let total = 0;
+  for (const slot of slots) {
+    const first = slot.productIds.map((pid) => productById.get(pid)).find(Boolean);
+    if (first) total += first.price;
+  }
+  return total;
+}
 
 const FIELD_CLS =
   "w-full rounded-xl border border-line bg-canvas px-3 py-2 text-sm text-ink focus:border-pine focus:bg-surface focus:outline-none";
@@ -45,7 +56,9 @@ export function BundlesManager({
 
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
-  const [price, setPrice] = useState("2150");
+  const [discountMode, setDiscountMode] = useState<BundleDiscountMode>("none");
+  const [discountValue, setDiscountValue] = useState("0");
+  const [customPrice, setCustomPrice] = useState("0");
   const [taglineEn, setTaglineEn] = useState("");
   const [taglineAr, setTaglineAr] = useState("");
   const [descriptionEn, setDescriptionEn] = useState("");
@@ -57,10 +70,38 @@ export function BundlesManager({
   const [featured, setFeatured] = useState(true);
   const [slots, setSlots] = useState<BundleSlot[]>([]);
 
-  const purchasableProducts = products.filter((p) => !p.giftOnly);
-  const purchasableIds = new Set(purchasableProducts.map((p) => p.id));
+  const purchasableProducts = useMemo(() => products.filter((p) => !p.giftOnly), [products]);
+  const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  const purchasableIds = useMemo(
+    () => new Set(purchasableProducts.map((p) => p.id)),
+    [purchasableProducts],
+  );
   const organizerProductName =
     resolveOrganizerProduct(products, { trunkOrganizerProductId })?.name ?? "Trunk Organizer Box";
+
+  const separateTotal = useMemo(
+    () => computeSlotsSeparateTotal(slots, productById),
+    [slots, productById],
+  );
+
+  const computedPrice = useMemo(() => {
+    if (discountMode === "none") return separateTotal;
+    if (discountMode === "fixed") {
+      const off = Math.max(0, Math.round(Number(discountValue) || 0));
+      return Math.max(0, separateTotal - off);
+    }
+    if (discountMode === "percent") {
+      const pct = Math.min(100, Math.max(0, Number(discountValue) || 0));
+      return Math.max(0, Math.round(separateTotal * (1 - pct / 100)));
+    }
+    return Math.max(0, Math.round(Number(customPrice) || 0));
+  }, [discountMode, discountValue, customPrice, separateTotal]);
+
+  const effectiveDiscountEgp = Math.max(0, separateTotal - computedPrice);
+  const effectiveDiscountPct =
+    separateTotal > 0 && effectiveDiscountEgp > 0
+      ? Math.round((effectiveDiscountEgp / separateTotal) * 100)
+      : 0;
 
   const reload = async () => {
     const res = await fetch("/api/admin/bundles");
@@ -75,7 +116,14 @@ export function BundlesManager({
     setEditingId("new");
     setName("");
     setSlug("");
-    setPrice("1500");
+    const defaultPid = purchasableProducts[0]?.id;
+    const initialSlots: BundleSlot[] = defaultPid
+      ? [{ key: "slot-1", labelEn: "Item 1", labelAr: "قطعة 1", productIds: [defaultPid] }]
+      : [];
+    const initialSeparate = computeSlotsSeparateTotal(initialSlots, productById);
+    setDiscountMode("none");
+    setDiscountValue("0");
+    setCustomPrice(String(initialSeparate));
     setTaglineEn("");
     setTaglineAr("");
     setDescriptionEn("");
@@ -85,12 +133,7 @@ export function BundlesManager({
     setSeasons(["core"]);
     setActive(true);
     setFeatured(false);
-    const defaultPid = purchasableProducts[0]?.id;
-    setSlots(
-      defaultPid
-        ? [{ key: "slot-1", labelEn: "Item 1", labelAr: "قطعة 1", productIds: [defaultPid] }]
-        : [],
-    );
+    setSlots(initialSlots);
     setMessage(null);
   };
 
@@ -98,7 +141,18 @@ export function BundlesManager({
     setEditingId(b.id);
     setName(b.name);
     setSlug(b.slug);
-    setPrice(String(b.price));
+    const sep = computeSlotsSeparateTotal(b.slots, productById);
+    if (b.price === sep) {
+      setDiscountMode("none");
+      setDiscountValue("0");
+    } else if (b.price < sep) {
+      setDiscountMode("fixed");
+      setDiscountValue(String(sep - b.price));
+    } else {
+      setDiscountMode("custom");
+      setDiscountValue("0");
+    }
+    setCustomPrice(String(b.price));
     setTaglineEn(b.taglineEn);
     setTaglineAr(b.taglineAr);
     setDescriptionEn(b.descriptionEn);
@@ -162,7 +216,7 @@ export function BundlesManager({
     const payload = {
       name: name.trim(),
       slug: slug.trim().toLowerCase(),
-      price: Math.max(0, Math.round(Number(price) || 0)),
+      price: computedPrice,
       taglineEn,
       taglineAr,
       descriptionEn,
@@ -258,7 +312,7 @@ export function BundlesManager({
             </button>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2">
             <label className="flex flex-col gap-1.5 text-xs font-bold text-ink">
               <span>Name (EN)</span>
               <input
@@ -277,10 +331,127 @@ export function BundlesManager({
               <span>Slug</span>
               <input value={slug} onChange={(e) => setSlug(e.target.value)} required className={FIELD_CLS} />
             </label>
-            <label className="flex flex-col gap-1.5 text-xs font-bold text-ink">
-              <span>Bundle Price (EGP)</span>
-              <input type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} required className={FIELD_CLS} />
-            </label>
+          </div>
+
+          {/* Per-Bundle Discount & Pricing Calculator */}
+          <div className="rounded-2xl border border-line bg-canvas/70 p-4 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-extrabold uppercase tracking-wider text-ink">
+                  Bundle Pricing &amp; Individual Discount
+                </p>
+                <p className="text-[11px] text-ink-muted">
+                  Set any discount you want on this bundle (or keep full price). Storewide product auto-discount will not apply on top of bundles.
+                </p>
+              </div>
+              <span className="rounded-full border border-line bg-surface px-3 py-1 text-xs font-bold text-ink-muted">
+                Items total: <strong className="text-ink">{formatMoney(separateTotal, "en")}</strong>
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  { id: "none", label: "No Discount (Full Price)" },
+                  { id: "fixed", label: "Fixed EGP Off" },
+                  { id: "percent", label: "Percent % Off" },
+                  { id: "custom", label: "Custom Price" },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    if (m.id === "fixed" && discountMode !== "fixed") {
+                      setDiscountValue(String(Math.max(0, separateTotal - computedPrice)));
+                    } else if (m.id === "percent" && discountMode !== "percent") {
+                      setDiscountValue(String(effectiveDiscountPct));
+                    } else if (m.id === "custom" && discountMode !== "custom") {
+                      setCustomPrice(String(computedPrice));
+                    }
+                    setDiscountMode(m.id);
+                  }}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                    discountMode === m.id
+                      ? "bg-pine text-white shadow-xs"
+                      : "border border-line bg-surface text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 items-end">
+              {discountMode === "fixed" && (
+                <label className="flex flex-col gap-1.5 text-xs font-bold text-ink">
+                  <span>Discount Amount (EGP off — up to {formatMoney(separateTotal, "en")})</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={separateTotal}
+                    value={discountValue}
+                    onChange={(e) => setDiscountValue(e.target.value)}
+                    className={FIELD_CLS}
+                  />
+                </label>
+              )}
+
+              {discountMode === "percent" && (
+                <label className="flex flex-col gap-1.5 text-xs font-bold text-ink">
+                  <span>Discount Percent (0% – 100%)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    value={discountValue}
+                    onChange={(e) => setDiscountValue(e.target.value)}
+                    className={FIELD_CLS}
+                  />
+                </label>
+              )}
+
+              {discountMode === "custom" && (
+                <label className="flex flex-col gap-1.5 text-xs font-bold text-ink">
+                  <span>Custom Final Bundle Price (EGP)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={customPrice}
+                    onChange={(e) => setCustomPrice(e.target.value)}
+                    required
+                    className={FIELD_CLS}
+                  />
+                </label>
+              )}
+
+              <div
+                className={`rounded-xl border border-line bg-surface px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 ${
+                  discountMode === "none" ? "sm:col-span-2" : ""
+                }`}
+              >
+                <div className="space-y-0.5">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                    Final Bundle Price
+                  </p>
+                  <p className="text-lg font-extrabold text-ink">
+                    {formatMoney(computedPrice, "en")}
+                  </p>
+                </div>
+                <div className="text-end">
+                  {effectiveDiscountEgp > 0 ? (
+                    <span className="inline-flex items-center rounded-full bg-ochre/20 border border-ochre/35 px-3 py-1 text-xs font-extrabold text-ochre-dark">
+                      Discount: −{formatMoney(effectiveDiscountEgp, "en")} ({effectiveDiscountPct}% off)
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center rounded-full border border-line bg-canvas px-3 py-1 text-xs font-bold text-ink-muted">
+                      No discount
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -467,13 +638,29 @@ export function BundlesManager({
       <div className="grid gap-4 md:grid-cols-2">
         {bundles.map((b) => {
           const included = summarizeBundleIncludedProducts(b, products);
+          const sepTotal = computeSlotsSeparateTotal(b.slots, productById);
+          const discEgp = Math.max(0, sepTotal - b.price);
+          const discPct = sepTotal > 0 && discEgp > 0 ? Math.round((discEgp / sepTotal) * 100) : 0;
           return (
             <div key={b.id} className="surface-card rounded-3xl p-5 space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h3 className="text-base font-extrabold text-ink">{b.name}</h3>
-                  <p className="text-xs text-ink-muted">
-                    {formatMoney(b.price, "en")} · {b.slots.length} slots
+                  <p className="text-xs text-ink-muted flex flex-wrap items-center gap-1.5 mt-0.5">
+                    <span className="font-extrabold text-ink">{formatMoney(b.price, "en")}</span>
+                    {sepTotal > b.price && (
+                      <span className="line-through">{formatMoney(sepTotal, "en")}</span>
+                    )}
+                    <span>· {b.slots.length} slots</span>
+                    {discEgp > 0 ? (
+                      <span className="rounded-full bg-ochre/20 px-2 py-0.5 text-[10px] font-extrabold text-ochre-dark">
+                        −{formatMoney(discEgp, "en")} ({discPct}% off)
+                      </span>
+                    ) : (
+                      <span className="rounded-full border border-line bg-canvas px-2 py-0.5 text-[10px] font-bold text-ink-muted">
+                        No discount
+                      </span>
+                    )}
                   </p>
                 </div>
                 <div className="flex gap-2">

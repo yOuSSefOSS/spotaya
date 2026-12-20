@@ -40,7 +40,9 @@ export type PricingInput = {
  * Pure, server-authoritative pricing & eligibility engine.
  *
  * Business rules encoded here (client decisions):
- * - Automatic discount: strictly `subtotal > settings.autoDiscountThreshold` (700 EGP) -> 10% off.
+ * - Automatic discount: strictly `productSubtotal > settings.autoDiscountThreshold` (700 EGP) -> 10% off
+ *   individual products only. Bundles carry their own per-bundle pricing/discount set in `/admin/bundles`
+ *   and never receive the automatic storewide discount on top.
  * - Promo codes do not stack with the automatic discount; whichever gives a strictly larger discount wins.
  * - Any valid bundle unlocks 1 free individual party game (if enabled & in stock).
  * - A bundle with `unlocksTrunkOrganizer: true` (Squad Trunk Kit / Pro: 4 chairs + 1 table) also unlocks
@@ -73,6 +75,7 @@ export function priceCart(input: PricingInput, ctx: PricingContext): PricedCart 
 
   const lines: PricedLine[] = [];
   let subtotal = 0;
+  let productSubtotal = 0;
   let hasAnyBundle = false;
   let hasOrganizerBundle = false;
   let itemCount = 0;
@@ -125,6 +128,7 @@ export function priceCart(input: PricingInput, ctx: PricingContext): PricedCart 
       const lineTotal = product.price * quantity;
       if (!issue) {
         subtotal += lineTotal;
+        productSubtotal += lineTotal;
         itemCount += quantity;
       }
 
@@ -276,16 +280,19 @@ export function priceCart(input: PricingInput, ctx: PricingContext): PricedCart 
     });
   }
 
-  // Automatic discount: strictly subtotal > threshold (default > 700 EGP => 10% off)
+  // Automatic discount applies ONLY to individual products (strictly productSubtotal > threshold).
+  // Bundles use their own per-bundle discount configured in `/admin/bundles` and never auto-discount in cart.
   const { autoDiscountThreshold, autoDiscountPercent, codDirectMax } = ctx.settings;
   const autoRaw =
-    autoDiscountPercent > 0 && subtotal > autoDiscountThreshold
-      ? Math.round((subtotal * autoDiscountPercent) / 100)
+    autoDiscountPercent > 0 && productSubtotal > autoDiscountThreshold
+      ? Math.round((productSubtotal * autoDiscountPercent) / 100)
       : 0;
   const amountToAutoDiscount =
-    autoDiscountPercent > 0 && subtotal <= autoDiscountThreshold
-      ? autoDiscountThreshold + 1 - subtotal
-      : 0;
+    autoDiscountPercent > 0 && productSubtotal > 0 && productSubtotal <= autoDiscountThreshold
+      ? autoDiscountThreshold + 1 - productSubtotal
+      : autoDiscountPercent > 0 && productSubtotal === 0 && !hasAnyBundle
+        ? autoDiscountThreshold + 1
+        : 0;
 
   // Promo evaluation (non-stacking: best discount wins; skipped when promo codes are disabled)
   const promoEnabled = ctx.settings.promoCodesEnabled !== false;

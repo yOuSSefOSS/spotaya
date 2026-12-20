@@ -487,3 +487,85 @@ describe("priceCart — bundle-gated free gifts & aggregate stock", () => {
     expect(priced.shippingFee).toBeNull();
   });
 });
+
+describe("priceCart — bundles exempt from storewide auto-discount (products unaffected)", () => {
+  const squadBundleItem = {
+    key: "b:10",
+    kind: "bundle" as const,
+    bundleId: 10,
+    quantity: 1,
+    selections: [
+      { slotKey: "chair-1", productId: 1, variantId: 101 },
+      { slotKey: "chair-2", productId: 1, variantId: 101 },
+      { slotKey: "chair-3", productId: 1, variantId: 102 },
+      { slotKey: "chair-4", productId: 1, variantId: 102 },
+      { slotKey: "table", productId: 2, variantId: 201 },
+    ],
+  };
+
+  it("does NOT apply storewide auto-discount on a bundle-only cart above EGP 700", () => {
+    const priced = priceCart({ items: [squadBundleItem] }, makeCtx());
+
+    expect(priced.subtotal).toBe(2150);
+    expect(priced.autoDiscount).toBe(0);
+    expect(priced.amountToAutoDiscount).toBe(0);
+    expect(priced.shippingFee).toBe(70);
+    expect(priced.total).toBe(2220); // 2150 + 70, exact bundle price with zero auto-discount
+  });
+
+  it("in a mixed cart, applies storewide auto-discount ONLY to individual products above threshold", () => {
+    // Bundle (2150) + 1 chair (450 <= 700): no auto-discount, needs 251 more in products
+    const belowThreshold = priceCart(
+      {
+        items: [
+          squadBundleItem,
+          { key: "p:1:101", kind: "product", productId: 1, variantId: 101, quantity: 1 },
+        ],
+      },
+      makeCtx(),
+    );
+    expect(belowThreshold.subtotal).toBe(2600);
+    expect(belowThreshold.autoDiscount).toBe(0);
+    expect(belowThreshold.amountToAutoDiscount).toBe(251);
+    expect(belowThreshold.total).toBe(2670);
+
+    // Bundle (2150) + 2 chairs (900 > 700): 10% applies ONLY to the 900 EGP products (= 90), NOT to the 2150 bundle
+    const aboveThreshold = priceCart(
+      {
+        items: [
+          squadBundleItem,
+          { key: "p:1:101", kind: "product", productId: 1, variantId: 101, quantity: 2 },
+        ],
+      },
+      makeCtx(),
+    );
+    expect(aboveThreshold.subtotal).toBe(3050);
+    expect(aboveThreshold.autoDiscount).toBe(90);
+    expect(aboveThreshold.amountToAutoDiscount).toBe(0);
+    expect(aboveThreshold.total).toBe(3030); // 3050 - 90 + 70
+  });
+
+  it("allows promo codes to apply cleanly on a bundle-only cart since autoDiscount is 0", () => {
+    const bundlePromo: PromoCode = {
+      id: 99,
+      code: "BUNDLE150",
+      type: "fixed",
+      value: 150,
+      minSubtotal: 500,
+      maxUses: 10,
+      usedCount: 0,
+      startsAt: null,
+      endsAt: null,
+      active: true,
+      createdAt: now,
+    };
+    const priced = priceCart(
+      { items: [squadBundleItem], promoCode: "BUNDLE150" },
+      makeCtx({ promo: bundlePromo }),
+    );
+    expect(priced.autoDiscount).toBe(0);
+    expect(priced.promoDiscount).toBe(150);
+    expect(priced.promo.status).toBe("applied");
+    expect(priced.total).toBe(2070); // 2150 - 150 + 70
+  });
+});
