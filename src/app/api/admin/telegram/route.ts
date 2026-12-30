@@ -1,20 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { guardAdminMutation } from "@/lib/admin-auth";
-import {
-  broadcastTelegram,
-  createLinkCode,
-  getAlertChatIds,
-  getBotToken,
-  listLinkedChats,
-  unlinkChat,
-} from "@/lib/telegram";
+import { broadcastTelegram, getAlertChatIds, getBotToken } from "@/lib/telegram";
 import { setupTelegramBot } from "@/lib/telegram-bot";
 
 const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("connect") }),
   z.object({ action: z.literal("test") }),
-  z.object({ action: z.literal("remove"), chatId: z.string().min(1).max(40) }),
 ]);
 
 export async function POST(request: Request) {
@@ -33,19 +25,16 @@ export async function POST(request: Request) {
     switch (parsed.data.action) {
       case "connect": {
         const username = await setupTelegramBot();
-        return NextResponse.json({ link: `https://t.me/${username}?start=${createLinkCode()}` });
+        return NextResponse.json({ link: `https://t.me/${username}` });
       }
       case "test": {
-        const chatIds = await getAlertChatIds();
+        const chatIds = getAlertChatIds();
         const delivered = await broadcastTelegram(
           chatIds,
           "👋 This is a test from the store admin. New orders will show up here.",
         );
         return NextResponse.json({ delivered, total: chatIds.length });
       }
-      case "remove":
-        await unlinkChat(parsed.data.chatId);
-        return NextResponse.json({ chats: await listLinkedChats() });
     }
   } catch (err) {
     console.error("[spotaya] Telegram admin action failed:", err);

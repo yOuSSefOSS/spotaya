@@ -9,10 +9,7 @@ import {
   escapeHtml,
   getAlertChatIds,
   getWebhookSecret,
-  isValidLinkCode,
-  linkChat,
   sendTelegramMessage,
-  unlinkChat,
 } from "./telegram";
 
 const COMMANDS = [
@@ -21,7 +18,6 @@ const COMMANDS = [
   { command: "month", description: "Last 30 days" },
   { command: "latest", description: "The 5 latest orders" },
   { command: "pending", description: "Orders waiting for you" },
-  { command: "stop", description: "Stop alerts on this chat" },
 ];
 
 const HELP = [
@@ -45,7 +41,7 @@ const PENDING_STATUSES: OrderStatus[] = ["new", "pending_whatsapp", "awaiting_pa
 export type TelegramUpdate = {
   message?: {
     text?: string;
-    chat: { id: number; type?: string; title?: string; first_name?: string; last_name?: string; username?: string };
+    chat: { id: number };
   };
 };
 
@@ -97,31 +93,22 @@ async function buildPending(db?: DB): Promise<string> {
   return sections.length > 0 ? sections.join("\n\n") : "✅ Nothing is waiting for you.";
 }
 
-/** Handles one incoming bot message. Order data is only ever sent to chats that were linked by an admin. */
+/** Handles one incoming bot message. Order data is only ever sent to chats listed in TELEGRAM_CHAT_ID. */
 export async function handleTelegramUpdate(update: TelegramUpdate, db?: DB): Promise<void> {
   const message = update.message;
   const text = message?.text?.trim();
   if (!message || !text?.startsWith("/")) return;
 
   const chatId = String(message.chat.id);
-  const [rawCommand, argument = ""] = text.split(/\s+/);
+  const [rawCommand] = text.split(/\s+/);
   // In groups Telegram sends "/today@botname".
   const command = rawCommand.slice(1).split("@")[0].toLowerCase();
 
-  if (command === "start" && argument && isValidLinkCode(argument)) {
-    const { title, first_name, last_name, username } = message.chat;
-    const name = title || [first_name, last_name].filter(Boolean).join(" ") || username || "Telegram chat";
-    await linkChat(chatId, name.slice(0, 80), db);
-    await sendTelegramMessage(chatId, `✅ <b>You're connected.</b>\n${HELP}`);
-    return;
-  }
-
-  const allowed = (await getAlertChatIds(db)).includes(chatId);
-  if (!allowed) {
+  if (!getAlertChatIds().includes(chatId)) {
     if (command === "start") {
       await sendTelegramMessage(
         chatId,
-        "This bot is private. Open it with the connect link from the store admin. Links work for 24 hours, so ask for a new one if yours is older.",
+        `This bot is private. To get order alerts here, send this chat ID to the store admin:\n<code>${chatId}</code>`,
       );
     }
     return;
@@ -138,12 +125,6 @@ export async function handleTelegramUpdate(update: TelegramUpdate, db?: DB): Pro
       return sendTelegramMessage(chatId, await buildLatest(db));
     case "pending":
       return sendTelegramMessage(chatId, await buildPending(db));
-    case "stop":
-      await unlinkChat(chatId, db);
-      return sendTelegramMessage(
-        chatId,
-        "Alerts are off for this chat. To turn them back on, open a new connect link from the store admin.",
-      );
     default:
       return sendTelegramMessage(chatId, HELP);
   }
