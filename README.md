@@ -27,7 +27,7 @@ Connect this repo to Vercel + Supabase and configure the environment variables (
 - `ADMIN_PASSWORD` — strong admin password
 - `ADMIN_SESSION_SECRET` — random 32+ character secret for HMAC cookie signing
 - `NEXT_PUBLIC_SITE_URL` — canonical production URL (auto-falls back to `VERCEL_PROJECT_PRODUCTION_URL`)
-- Optional: `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` and/or `RESEND_API_KEY` + `ORDER_ALERT_EMAIL` for instant new-order alerts, `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` for distributed rate limiting, and `NEXT_PUBLIC_META_PIXEL_ID` / `NEXT_PUBLIC_TIKTOK_PIXEL_ID` / `NEXT_PUBLIC_GA_MEASUREMENT_ID`
+- Optional: `TELEGRAM_BOT_TOKEN` (then connect phones at `/admin/telegram`) and/or `RESEND_API_KEY` + `ORDER_ALERT_EMAIL` for instant new-order alerts, `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` for distributed rate limiting, and `NEXT_PUBLIC_META_PIXEL_ID` / `NEXT_PUBLIC_TIKTOK_PIXEL_ID` / `NEXT_PUBLIC_GA_MEASUREMENT_ID`
 
 Run migrations and initial seed once against your Supabase Postgres database:
 

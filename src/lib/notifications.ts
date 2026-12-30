@@ -1,6 +1,7 @@
 import type { Order, OrderItem, StoreSettings } from "@/db/schema";
 import { formatMoney, whatsappLink } from "./format";
 import { getSiteUrl } from "./site";
+import { broadcastTelegram, escapeHtml, getAlertChatIds } from "./telegram";
 import {
   buildOrderTemplateVars,
   getDefaultAdminWhatsAppPreset,
@@ -8,15 +9,6 @@ import {
   renderWhatsAppTemplate,
   selectAdminWhatsAppTemplate,
 } from "./whatsapp-templates";
-
-function escapeHtml(input: string): string {
-  return input
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 function summarizeItemsText(items: OrderItem[]): string {
   return items
@@ -36,9 +28,8 @@ async function sendTelegramOrderAlert(
   items: OrderItem[],
   settings: StoreSettings,
 ): Promise<void> {
-  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
-  const chatId = process.env.TELEGRAM_CHAT_ID?.trim();
-  if (!token || !chatId) return;
+  const chatIds = await getAlertChatIds();
+  if (chatIds.length === 0) return;
 
   const siteUrl = getSiteUrl();
   const storeName = settings.storeName || "spotaya";
@@ -83,21 +74,7 @@ async function sendTelegramOrderAlert(
     `<a href="${escapeHtml(`${siteUrl}/admin/orders/${order.id}`)}">Open in Admin</a> · <a href="${escapeHtml(waHref)}">WhatsApp Customer</a>`,
   ].filter(Boolean);
 
-  const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      chat_id: chatId,
-      text: lines.join("\n"),
-      parse_mode: "HTML",
-      disable_web_page_preview: true,
-    }),
-    signal: AbortSignal.timeout(8000),
-  });
-
-  if (!res.ok) {
-    console.warn(`[spotaya] Telegram alert failed (${res.status})`);
-  }
+  await broadcastTelegram(chatIds, lines.join("\n"));
 }
 
 async function sendResendEmail(payload: {
@@ -241,9 +218,14 @@ export async function notifyNewOrder(
   items: OrderItem[],
   settings: StoreSettings,
 ): Promise<void> {
-  await Promise.allSettled([
+  const results = await Promise.allSettled([
     sendTelegramOrderAlert(order, items, settings),
     sendCustomerConfirmationEmail(order, items, settings),
     sendAdminAlertEmail(order, items, settings),
   ]);
+  for (const result of results) {
+    if (result.status === "rejected") {
+      console.warn(`[spotaya] Alert for order ${order.number} failed:`, result.reason);
+    }
+  }
 }

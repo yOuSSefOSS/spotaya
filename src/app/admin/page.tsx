@@ -3,10 +3,9 @@ import { redirect } from "next/navigation";
 import { SpotlightCard } from "@/components/motion/SpotlightCard";
 import { isAdminAuthenticated } from "@/lib/admin-auth";
 import { getAllProductsWithVariants, getStoreSettings } from "@/lib/catalog";
-import { cairoDateBoundaryToIso, formatDate, formatMoney, toCairoDateInput } from "@/lib/format";
+import { computeFromDate, type DateRangeKey } from "@/lib/date-ranges";
+import { formatDate, formatMoney } from "@/lib/format";
 import { getOrderKpis, listOrders } from "@/lib/orders";
-
-type DateRangeKey = "today" | "7d" | "30d" | "all";
 
 const RANGES: Array<{ key: DateRangeKey; label: string }> = [
   { key: "today", label: "Today" },
@@ -14,22 +13,6 @@ const RANGES: Array<{ key: DateRangeKey; label: string }> = [
   { key: "30d", label: "Last 30 days" },
   { key: "all", label: "All time" },
 ];
-
-function computeFromDate(range: DateRangeKey): Date | undefined {
-  const now = new Date();
-  if (range === "today") {
-    const cairoToday = toCairoDateInput(now);
-    const startIso = cairoToday ? cairoDateBoundaryToIso(cairoToday, "start") : null;
-    return startIso ? new Date(startIso) : new Date(now.getTime() - 24 * 60 * 60 * 1000);
-  }
-  if (range === "7d") {
-    return new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-  }
-  if (range === "30d") {
-    return new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-  }
-  return undefined;
-}
 
 export default async function AdminOverviewPage(props: PageProps<"/admin">) {
   if (!(await isAdminAuthenticated())) {

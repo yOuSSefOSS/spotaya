@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, desc, eq, gte, ilike, inArray, isNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, isNull, lt, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { getDb, type DB } from "@/db";
 import {
   orderItems,
@@ -647,6 +647,32 @@ export async function getOrderKpis(
     activeRevenue,
     averageOrderValue: activeOrdersCount > 0 ? Math.round(activeRevenue / activeOrdersCount) : 0,
   };
+}
+
+export type TopSeller = { name: string; quantity: number };
+
+/** Best-selling products and bundles by units, ignoring free gifts and cancelled/returned orders. */
+export async function getTopSellers(
+  opts?: { from?: Date; limit?: number },
+  dbArg?: DB,
+): Promise<TopSeller[]> {
+  const db = dbArg ?? (await getDb());
+  const quantity = sql<number>`sum(${orderItems.quantity})::int`;
+  const rows = await db
+    .select({ name: orderItems.name, quantity })
+    .from(orderItems)
+    .innerJoin(orders, eq(orderItems.orderId, orders.id))
+    .where(
+      and(
+        ne(orderItems.kind, "gift"),
+        notInArray(orders.status, ["cancelled", "returned"]),
+        opts?.from ? gte(orders.createdAt, opts.from) : undefined,
+      ),
+    )
+    .groupBy(orderItems.name)
+    .orderBy(desc(quantity), orderItems.name)
+    .limit(opts?.limit ?? 3);
+  return rows.map((row) => ({ name: row.name, quantity: Number(row.quantity) }));
 }
 
 export type AdminOrderPatch = {
