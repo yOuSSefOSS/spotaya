@@ -17,28 +17,28 @@ import {
 } from "./telegram";
 
 const COMMANDS = [
-  { command: "today", description: "Today's orders and sales" },
-  { command: "week", description: "Last 7 days" },
-  { command: "month", description: "Last 30 days" },
-  { command: "latest", description: "The 5 latest orders" },
-  { command: "pending", description: "Orders waiting for you" },
-  { command: "stop", description: "Stop alerts on this chat" },
+  { command: "today", description: "أوردرات ومبيعات النهارده" },
+  { command: "week", description: "آخر 7 أيام" },
+  { command: "month", description: "آخر 30 يوم" },
+  { command: "latest", description: "آخر 5 أوردرات" },
+  { command: "pending", description: "الأوردرات اللي مستنياك" },
+  { command: "stop", description: "وقّف الإشعارات هنا" },
 ];
 
 const HELP = [
-  "I'll message you here whenever a new order comes in. You can also ask me for:",
-  ...COMMANDS.map((c) => `/${c.command} - ${c.description}`),
+  "هبعتلك هنا أول ما ييجي أوردر جديد. وتقدر كمان تطلب مني:",
+  ...COMMANDS.map((c) => `${c.description}: /${c.command}`),
 ].join("\n");
 
 const STATUS_LABELS: Record<OrderStatus, string> = {
-  new: "New",
-  pending_whatsapp: "Needs WhatsApp confirmation",
-  awaiting_payment: "Awaiting InstaPay",
-  confirmed: "Confirmed",
-  shipped: "Shipped",
-  delivered: "Delivered",
-  cancelled: "Cancelled",
-  returned: "Returned",
+  new: "جديد",
+  pending_whatsapp: "محتاج تأكيد على واتساب",
+  awaiting_payment: "مستني تحويل InstaPay",
+  confirmed: "متأكد",
+  shipped: "اتشحن",
+  delivered: "اتسلّم",
+  cancelled: "اتلغى",
+  returned: "مرتجع",
 };
 
 const PENDING_STATUSES: OrderStatus[] = ["new", "pending_whatsapp", "awaiting_payment"];
@@ -55,37 +55,37 @@ export type TelegramUpdate = {
 async function buildStats(title: string, range: DateRangeKey, db?: DB): Promise<string> {
   const from = computeFromDate(range);
   const kpis = await getOrderKpis({ from }, db);
-  if (kpis.totalOrders === 0) return `📊 <b>${title}</b>\nNo orders yet.`;
+  if (kpis.totalOrders === 0) return `📊 <b>${title}</b>\nلسه مفيش أوردرات.`;
   const top = await getTopSellers({ from }, db);
 
   return [
     `📊 <b>${title}</b>`,
-    `Orders: <b>${kpis.totalOrders}</b> (${kpis.deliveredOrders} delivered)`,
-    `Sales: <b>${formatMoney(kpis.activeRevenue, "en")}</b>`,
-    `Average order: ${formatMoney(kpis.averageOrderValue, "en")}`,
-    `Needs WhatsApp confirmation: ${kpis.pendingWhatsapp}`,
-    `Awaiting InstaPay: ${kpis.awaitingInstapay}`,
+    `عدد الأوردرات: <b>${kpis.totalOrders}</b> (اتسلّم منهم ${kpis.deliveredOrders})`,
+    `المبيعات: <b>${formatMoney(kpis.activeRevenue, "ar")}</b>`,
+    `متوسط الأوردر: ${formatMoney(kpis.averageOrderValue, "ar")}`,
+    `محتاج تأكيد على واتساب: ${kpis.pendingWhatsapp}`,
+    `مستني تحويل InstaPay: ${kpis.awaitingInstapay}`,
     ...(top.length > 0
-      ? ["", "<b>Best sellers</b>", ...top.map((t) => `${t.quantity}× ${escapeHtml(t.name)}`)]
+      ? ["", "<b>الأكتر مبيعًا</b>", ...top.map((t) => `${t.quantity}× ${escapeHtml(t.name)}`)]
       : []),
     "",
-    "<i>Sales include shipping and leave out cancelled and returned orders.</i>",
+    "<i>المبيعات شاملة الشحن، ومن غير الأوردرات الملغية والمرتجعة.</i>",
   ].join("\n");
 }
 
 function formatOrderLine(order: OrderWithItems): string {
   const url = `${getSiteUrl()}/admin/orders/${order.id}`;
   return [
-    `<a href="${escapeHtml(url)}">${escapeHtml(order.number)}</a> · <b>${formatMoney(order.total, "en")}</b>`,
-    `${escapeHtml(order.customerName)}, ${escapeHtml(order.governorateName)} · ${formatDate(order.createdAt, "en")}`,
+    `<a href="${escapeHtml(url)}">${escapeHtml(order.number)}</a> · <b>${formatMoney(order.total, "ar")}</b>`,
+    `${escapeHtml(order.customerName)}، ${escapeHtml(order.governorateName)} · ${formatDate(order.createdAt, "ar")}`,
     STATUS_LABELS[order.status],
   ].join("\n");
 }
 
 async function buildLatest(db?: DB): Promise<string> {
   const { orders } = await listOrdersPaginated({ pageSize: 5 }, db);
-  if (orders.length === 0) return "No orders yet.";
-  return ["🧾 <b>Latest orders</b>", ...orders.map(formatOrderLine)].join("\n\n");
+  if (orders.length === 0) return "لسه مفيش أوردرات.";
+  return ["🧾 <b>آخر الأوردرات</b>", ...orders.map(formatOrderLine)].join("\n\n");
 }
 
 async function buildPending(db?: DB): Promise<string> {
@@ -95,9 +95,9 @@ async function buildPending(db?: DB): Promise<string> {
     const { orders, totalCount } = await listOrdersPaginated({ status, pageSize: limit }, db);
     if (totalCount === 0) continue;
     sections.push(`⏳ <b>${STATUS_LABELS[status]}: ${totalCount}</b>`, ...orders.map(formatOrderLine));
-    if (totalCount > limit) sections.push(`…and ${totalCount - limit} more in the admin.`);
+    if (totalCount > limit) sections.push(`ولسه ${totalCount - limit} كمان في لوحة التحكم.`);
   }
-  return sections.length > 0 ? sections.join("\n\n") : "✅ Nothing is waiting for you.";
+  return sections.length > 0 ? sections.join("\n\n") : "✅ مفيش أوردرات مستنياك.";
 }
 
 /** Handles one incoming bot message. Order data is only ever sent to chats that were linked by an admin. */
@@ -119,7 +119,7 @@ export async function handleTelegramUpdate(update: TelegramUpdate, db?: DB): Pro
     const { title, first_name, last_name, username } = message.chat;
     const name = title || [first_name, last_name].filter(Boolean).join(" ") || username || "Telegram chat";
     await linkChat(chatId, name.slice(0, 80), db);
-    await sendTelegramMessage(chatId, `✅ <b>You're connected.</b>\n${HELP}`);
+    await sendTelegramMessage(chatId, `✅ <b>تم التوصيل.</b>\n${HELP}`);
     return;
   }
 
@@ -128,7 +128,7 @@ export async function handleTelegramUpdate(update: TelegramUpdate, db?: DB): Pro
     if (command === "start") {
       await sendTelegramMessage(
         chatId,
-        "This bot is private. Open it with the connect link from the store admin. Links work for 24 hours, so ask for a new one if yours is older.",
+        "البوت ده خاص. افتحه من لينك التوصيل اللي في لوحة تحكم المتجر. اللينك بيشتغل 24 ساعة، فلو قديم اطلب واحد جديد.",
       );
     }
     return;
@@ -136,11 +136,11 @@ export async function handleTelegramUpdate(update: TelegramUpdate, db?: DB): Pro
 
   switch (command) {
     case "today":
-      return sendTelegramMessage(chatId, await buildStats("Today", "today", db));
+      return sendTelegramMessage(chatId, await buildStats("النهارده", "today", db));
     case "week":
-      return sendTelegramMessage(chatId, await buildStats("Last 7 days", "7d", db));
+      return sendTelegramMessage(chatId, await buildStats("آخر 7 أيام", "7d", db));
     case "month":
-      return sendTelegramMessage(chatId, await buildStats("Last 30 days", "30d", db));
+      return sendTelegramMessage(chatId, await buildStats("آخر 30 يوم", "30d", db));
     case "latest":
       return sendTelegramMessage(chatId, await buildLatest(db));
     case "pending":
@@ -149,7 +149,7 @@ export async function handleTelegramUpdate(update: TelegramUpdate, db?: DB): Pro
       await unlinkChat(chatId, db);
       return sendTelegramMessage(
         chatId,
-        "Alerts are off for this chat. To turn them back on, open a new connect link from the store admin.",
+        "وقّفت الإشعارات هنا. عشان ترجّعها، افتح لينك توصيل جديد من لوحة تحكم المتجر.",
       );
     default:
       return sendTelegramMessage(chatId, HELP);
