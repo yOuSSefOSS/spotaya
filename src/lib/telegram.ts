@@ -62,11 +62,16 @@ export async function callTelegram<T>(method: string, body: Record<string, unkno
   return data.result as T;
 }
 
+/** The bot writes in Arabic: a right-to-left mark keeps lines that start with a Latin name or number aligned. */
+function rtl(html: string): string {
+  return html.replace(/^(?=.)/gm, "\u200F");
+}
+
 export async function sendTelegramMessage(chatId: string, html: string): Promise<void> {
   const send = () =>
     callTelegram("sendMessage", {
       chat_id: chatId,
-      text: html,
+      text: rtl(html),
       parse_mode: "HTML",
       link_preview_options: { is_disabled: true },
     });

@@ -10,10 +10,10 @@ import {
   selectAdminWhatsAppTemplate,
 } from "./whatsapp-templates";
 
-function summarizeItemsText(items: OrderItem[]): string {
+function summarizeItemsText(items: OrderItem[], giftLabel = "[FREE GIFT]"): string {
   return items
     .map((item) => {
-      if (item.kind === "gift") return `🎁 [FREE GIFT] ${item.name}`;
+      if (item.kind === "gift") return `🎁 ${giftLabel} ${item.name}`;
       if (item.kind === "bundle" && item.components?.length) {
         const detail = item.components.map((c) => `${c.slotLabel}: ${c.variantName}`).join(", ");
         return `• ${item.quantity}× ${item.name} (${detail})`;
@@ -52,26 +52,26 @@ async function sendTelegramOrderAlert(
 
   const badge =
     order.status === "pending_whatsapp"
-      ? "⚠️ COD > Threshold (WhatsApp Confirm Needed)"
+      ? "⚠️ دفع عند الاستلام، محتاج تأكيد على واتساب"
       : order.status === "awaiting_payment"
-        ? "💳 InstaPay (Awaiting Transfer)"
-        : "✅ Direct COD Ready";
+        ? "💳 InstaPay، مستني التحويل"
+        : "✅ دفع عند الاستلام، جاهز للتجهيز";
 
   const lines = [
-    `🏕️ <b>New ${escapeHtml(storeName)} Order: ${escapeHtml(order.number)}</b>`,
+    `🏕️ <b>أوردر جديد على ${escapeHtml(storeName)}: ${escapeHtml(order.number)}</b>`,
     badge,
     "",
     `👤 <b>${escapeHtml(order.customerName)}</b> · <code>${escapeHtml(order.phone)}</code>`,
-    `📍 ${escapeHtml(order.governorateName)} — ${escapeHtml(order.city)}`,
+    `📍 ${escapeHtml(order.governorateName)}، ${escapeHtml(order.city)}`,
     `🏠 ${escapeHtml(order.address)}`,
     order.notes ? `📝 ${escapeHtml(order.notes)}` : "",
     "",
-    `<b>Items:</b>\n${escapeHtml(summarizeItemsText(items))}`,
+    `<b>المنتجات:</b>\n${escapeHtml(summarizeItemsText(items, "[هدية]"))}`,
     "",
-    `💰 <b>Total: ${escapeHtml(formatMoney(order.total, "en"))}</b> (Subtotal ${order.subtotal}, Shipping ${order.shippingFee})`,
-    order.utmSource ? `📣 Source: ${escapeHtml(order.utmSource)}${order.utmCampaign ? ` / ${escapeHtml(order.utmCampaign)}` : ""}` : "",
+    `💰 <b>الإجمالي: ${escapeHtml(formatMoney(order.total, "ar"))}</b> (المنتجات ${order.subtotal}، الشحن ${order.shippingFee})`,
+    order.utmSource ? `📣 جاي من: ${escapeHtml(order.utmSource)}${order.utmCampaign ? ` / ${escapeHtml(order.utmCampaign)}` : ""}` : "",
     "",
-    `<a href="${escapeHtml(`${siteUrl}/admin/orders/${order.id}`)}">Open in Admin</a> · <a href="${escapeHtml(waHref)}">WhatsApp Customer</a>`,
+    `<a href="${escapeHtml(`${siteUrl}/admin/orders/${order.id}`)}">افتح الأوردر</a> · <a href="${escapeHtml(waHref)}">كلّم العميل واتساب</a>`,
   ].filter(Boolean);
 
   await broadcastTelegram(chatIds, lines.join("\n"));

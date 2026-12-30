@@ -156,7 +156,7 @@ describe("telegram bot", () => {
     await updateOrderAdmin(cancelled.id, { status: "cancelled" }, db);
     await say(7, "/today@spotaya_tracker_bot");
     const after = lastText();
-    const sales = (text: string) => Number(/Sales: <b>EGP ([\d,]+)/.exec(text)![1].replace(",", ""));
+    const sales = (text: string) => Number(/المبيعات: <b>([\d,]+) ج\.م/.exec(text)![1].replace(",", ""));
     expect(sales(before) - sales(after)).toBe(cancelled.total);
     expect(after).toContain("Everyday Trunk Chair");
 
@@ -183,6 +183,10 @@ describe("telegram bot", () => {
     expect(sent().map((c) => c.body.chat_id).sort()).toEqual(["8", "9"]);
     expect(lastText()).toContain(placed.number);
     expect(lastText()).toContain("Alert Me");
+    // Arabic wording, with every non-empty line marked right-to-left.
+    expect(lastText()).toContain("أوردر جديد");
+    expect(lastText().replace(/href="[^"]*"/g, "")).not.toMatch(/Total|Items|Shipping/);
+    expect(lastText().split("\n").filter(Boolean).every((l) => l.startsWith("\u200F"))).toBe(true);
   });
 
   it("retries once when Telegram is briefly down", async () => {

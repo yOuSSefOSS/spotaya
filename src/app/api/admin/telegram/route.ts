@@ -43,7 +43,7 @@ export async function POST(request: Request) {
         const chatIds = await getAlertChatIds();
         const delivered = await broadcastTelegram(
           chatIds,
-          "👋 This is a test from the store admin. New orders will show up here.",
+          "👋 دي رسالة تجربة من لوحة تحكم المتجر. الأوردرات الجديدة هتوصل هنا.",
         );
         return NextResponse.json({ delivered, total: chatIds.length });
       }
