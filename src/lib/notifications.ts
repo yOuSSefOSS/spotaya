@@ -28,7 +28,7 @@ async function sendTelegramOrderAlert(
   items: OrderItem[],
   settings: StoreSettings,
 ): Promise<void> {
-  const chatIds = getAlertChatIds();
+  const chatIds = await getAlertChatIds();
   if (chatIds.length === 0) return;
 
   const siteUrl = getSiteUrl();

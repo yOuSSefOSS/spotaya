@@ -1,10 +1,21 @@
+import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPgliteHandle, type DB } from "@/db";
-import type { Order } from "@/db/schema";
+import * as schema from "@/db/schema";
+import { settings, type Order } from "@/db/schema";
 import { getAllProductsWithVariants, getStoreSettings } from "@/lib/catalog";
 import { notifyNewOrder } from "@/lib/notifications";
 import { getOrderById, placeOrder, updateOrderAdmin } from "@/lib/orders";
-import { getAlertChatIds, getWebhookSecret, isValidWebhookSecret } from "@/lib/telegram";
+import {
+  createLinkCode,
+  getAlertChatIds,
+  getWebhookSecret,
+  isValidLinkCode,
+  isValidWebhookSecret,
+  linkChat,
+  listLinkedChats,
+  unlinkChat,
+} from "@/lib/telegram";
 import { handleTelegramUpdate, setupTelegramBot } from "@/lib/telegram-bot";
 
 type Call = { method: string; body: Record<string, unknown> };
@@ -16,7 +27,7 @@ describe("telegram bot", () => {
   let respond: (call: Call) => Response;
 
   const say = (id: number, text: string) =>
-    handleTelegramUpdate({ message: { text, chat: { id } } }, db);
+    handleTelegramUpdate({ message: { text, chat: { id, first_name: "Mona" } } }, db);
   const sent = () => calls.filter((c) => c.method === "sendMessage");
   const lastText = () => String(sent().at(-1)?.body.text);
 
@@ -50,7 +61,7 @@ describe("telegram bot", () => {
 
   beforeEach(() => {
     vi.stubEnv("TELEGRAM_BOT_TOKEN", "123:test");
-    vi.stubEnv("TELEGRAM_CHAT_ID", "7");
+    vi.stubEnv("TELEGRAM_CHAT_ID", "");
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://shop.example");
     vi.spyOn(console, "warn").mockImplementation(() => {});
     calls = [];
@@ -62,13 +73,21 @@ describe("telegram bot", () => {
       return respond(call);
     });
   });
-  afterEach(() => {
+  afterEach(async () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+    for (const chat of await listLinkedChats(db)) await unlinkChat(chat.id, db);
   });
 
-  it("accepts only the exact webhook secret", () => {
+  it("accepts only fresh, untampered link codes and the exact webhook secret", () => {
+    const code = createLinkCode();
+    expect(code).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+    expect(isValidLinkCode(code)).toBe(true);
+    expect(isValidLinkCode(code, Date.now() + 25 * 60 * 60 * 1000)).toBe(false);
+    expect(isValidLinkCode(`z${code}`)).toBe(false);
+    expect(isValidLinkCode("nope")).toBe(false);
+
     expect(isValidWebhookSecret(getWebhookSecret())).toBe(true);
     expect(isValidWebhookSecret("wrong")).toBe(false);
     expect(isValidWebhookSecret(null)).toBe(false);
@@ -77,32 +96,59 @@ describe("telegram bot", () => {
     expect(isValidWebhookSecret(secret)).toBe(false);
   });
 
-  it("never gives order data to a chat that is not listed", async () => {
+  it("never gives order data to a chat that is not linked", async () => {
     await order("Secret Customer");
-    for (const text of ["/today", "/latest", "/pending", "/start"]) await say(1, text);
-    expect(sent()).toHaveLength(1); // only the /start reply
-    expect(lastText()).toContain("<code>1</code>");
+    for (const text of ["/today", "/latest", "/pending", "/start", "/start bad_code"]) await say(1, text);
+    expect(sent()).toHaveLength(2); // only the two /start replies
     expect(JSON.stringify(sent())).not.toContain("Secret Customer");
+    expect(await listLinkedChats(db)).toEqual([]);
   });
 
-  it("never writes to the database", async () => {
-    const readOnly = new Proxy(db, {
-      get(target, key) {
-        if (["insert", "update", "delete", "transaction", "execute"].includes(String(key))) {
-          throw new Error(`The bot tried to write: ${String(key)}`);
-        }
-        return Reflect.get(target, key, target);
-      },
+  it("links with a valid code, keeps store settings intact, and unlinks with /stop", async () => {
+    const before = await getStoreSettings(db);
+    await say(7, `/start ${createLinkCode()}`);
+    await say(7, `/start ${createLinkCode()}`);
+    expect((await listLinkedChats(db)).map((c) => [c.id, c.name])).toEqual([["7", "Mona"]]);
+    expect(await getStoreSettings(db)).toEqual(before);
+    const [storeRow] = await db.select().from(settings).where(eq(settings.id, 1));
+    expect(storeRow.data).not.toHaveProperty("telegramChats");
+
+    await say(7, "/stop");
+    expect(await listLinkedChats(db)).toEqual([]);
+  });
+
+  it("connects a group, follows it to its new ID, and changes nothing else in the database", async () => {
+    await order("Existing Customer");
+    const snapshot = async () => ({
+      products: await db.select().from(schema.products).orderBy(schema.products.id),
+      variants: await db.select().from(schema.productVariants).orderBy(schema.productVariants.id),
+      bundles: await db.select().from(schema.bundles).orderBy(schema.bundles.id),
+      promoCodes: await db.select().from(schema.promoCodes).orderBy(schema.promoCodes.id),
+      governorates: await db.select().from(schema.governorates).orderBy(schema.governorates.id),
+      orders: await db.select().from(schema.orders).orderBy(schema.orders.id),
+      orderItems: await db.select().from(schema.orderItems).orderBy(schema.orderItems.id),
+      storeSettings: await db.select().from(settings).where(eq(settings.id, 1)),
     });
-    for (const text of ["/start", "/help", "/today", "/week", "/month", "/latest", "/pending"]) {
-      for (const id of [7, 1]) {
-        await handleTelegramUpdate({ message: { text, chat: { id } } }, readOnly);
-      }
+    const before = await snapshot();
+    expect(before.orders.length).toBeGreaterThan(0);
+
+    const group = (message: object, id = -500) =>
+      handleTelegramUpdate({ message: { chat: { id, title: "Spotaya team" }, ...message } }, db);
+    await group({ text: `/start@spotaya_tracker_bot ${createLinkCode()}` });
+    expect((await listLinkedChats(db)).map((c) => [c.id, c.name])).toEqual([["-500", "Spotaya team"]]);
+    await group({ migrate_to_chat_id: -100500 });
+    expect(await getAlertChatIds(db)).toEqual(["-100500"]);
+    await group({ migrate_to_chat_id: -7 }, -999); // a group that was never connected
+    expect(await getAlertChatIds(db)).toEqual(["-100500"]);
+    for (const text of ["/today", "/week", "/month", "/latest", "/pending", "/stop"]) {
+      await group({ text }, -100500);
     }
-    expect(sent()).toHaveLength(8); // 7 replies to the listed chat, 1 chat ID reply to the other
+    expect(await listLinkedChats(db)).toEqual([]);
+    expect(await snapshot()).toEqual(before);
   });
 
   it("reports sales without cancelled orders, plus latest and pending lists", async () => {
+    await linkChat("7", "Mona", db);
     await order("Big <b>Buyer</b>", 1);
     const cancelled = await order("Changed Mind", 1);
     await say(7, "/today");
@@ -123,12 +169,14 @@ describe("telegram bot", () => {
 
   it("alerts every chat, even when one has blocked the bot", async () => {
     vi.stubEnv("TELEGRAM_CHAT_ID", "8, 9");
-    expect(getAlertChatIds()).toEqual(["8", "9"]);
+    expect(await getAlertChatIds(db)).toEqual(["8", "9"]);
     respond = ({ body }) =>
       body.chat_id === "8"
         ? Response.json({ ok: false, description: "Forbidden: bot was blocked" }, { status: 403 })
         : Response.json({ ok: true, result: true });
 
+    // notifyNewOrder reads linked chats through getDb(): keep that database in memory too.
+    vi.stubEnv("PGLITE_DIR", "memory://");
     const placed = await order("Alert Me");
     const full = (await getOrderById(placed.id, db))!;
     await notifyNewOrder(placed, full.items, await getStoreSettings(db));
@@ -138,6 +186,7 @@ describe("telegram bot", () => {
   });
 
   it("retries once when Telegram is briefly down", async () => {
+    await linkChat("7", "Mona", db);
     let attempts = 0;
     respond = () =>
       ++attempts === 1
